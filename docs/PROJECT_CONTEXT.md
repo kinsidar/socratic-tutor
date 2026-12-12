@@ -148,8 +148,9 @@ A subskill is due for review 1, 2, 5 or 10 days after it was last checked, for l
 | Own text, `qwen2.5:7b`, 136 words | Six subskills taken from the text's sections in 16 s; a correct answer marked correct |
 | Own text, `qwen2.5:7b`, 10,364 words | Overview of all 72 passages; later turns carried 3 of 72 passages, the right ones |
 | Own text, Claude Haiku through the bridge | Six subskills in 5 s; of two answers tried, a wrong one was recorded as a fail with a note; no answer given away |
+| Own text, Claude artifact in real Claude (Sonnet 5.5), 85 words | Six subskills taken from the text; the one answer tried, a correct one, was recorded as a pass; the topic and its text were still there after a reload |
 
-**Not tested:** the starters by an actual double-click in Finder (they were run from a shell); LM Studio, OpenRouter and OpenAI as real services; Windows; the 180 second timeout; a page opened by double-click (known not to work with a local model); the own-text feature inside the real Claude artifact and the Mac app; loading a text file inside the artifact frame.
+**Not tested:** the starters by an actual double-click in Finder (they were run from a shell); LM Studio, OpenRouter and OpenAI as real services; Windows; the 180 second timeout; a page opened by double-click (known not to work with a local model); the own-text feature in the installed Mac app; loading a text file inside the artifact frame.
 
 ## 10. Known weaknesses
 
