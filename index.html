@@ -1,0 +1,2186 @@
+<!DOCTYPE html>
+<!--
+Socratic Tutor: a tutoring app. Inside Claude it runs on the viewer's own Claude account.
+Opened on its own (see serve.js) it runs on a model the person connects: Ollama, LM Studio,
+any service that speaks the OpenAI chat format, or, through the launcher's --subscriptions
+option, the Claude Code, Codex (ChatGPT) or Antigravity (Gemini) app the person is signed in to.
+
+The tutoring rules in this page are adapted from the "socratic-tutor" skill in
+https://github.com/janestreet/agent_skills, used under the MIT License:
+
+The MIT License
+
+Copyright (c) 2026 Jane Street Group, LLC <opensource-contacts@janestreet.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Socratic Tutor</title>
+<meta name="claude:search" content="Socratic Tutor is a study app that teaches any topic by asking one question at a time. You name a topic, answer a short diagnostic, and a skill map of subskills rated 0 to 5 fills in as you prove what you know. Progress is saved between visits and reviews come due over days. Two panes in an exam blue-book style: the skill map beside the conversation. Similar to a quiz or flashcard tutor.">
+<!-- Installed as a desktop app, the page uses only calls that need no permission (icon, window size, menu, Dock badge). -->
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Zilla+Slab:wght@500;600;700&display=swap">
+<style>
+:root{
+  /* Exam blue book: cool ruled paper, navy ink, cobalt marks. A ledger of subskills on the left, questioning on the right. */
+  --paper:#eef2f8;
+  --surface:#ffffff;
+  --ink:#14213d;
+  --muted:#56627f;
+  --rule:#cdd7ea;
+  --accent:#1d4ed8;
+  --accent-soft:#e2e9ff;
+  --on-accent:#ffffff;
+  --good:#17794a;
+  --warn:#a05e00;
+  --bad:#bf3328;
+  --font-display:"Zilla Slab",Rockwell,"Roboto Slab",Georgia,serif;
+  --font-body:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --paper:#0f1524;--surface:#171f33;--ink:#e6ebf7;--muted:#98a4c1;--rule:#2b3654;
+    --accent:#86a3ff;--accent-soft:#1f2b50;--on-accent:#0c1222;
+    --good:#52c48d;--warn:#e2a646;--bad:#f27e72;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#0f1524;--surface:#171f33;--ink:#e6ebf7;--muted:#98a4c1;--rule:#2b3654;
+  --accent:#86a3ff;--accent-soft:#1f2b50;--on-accent:#0c1222;
+  --good:#52c48d;--warn:#e2a646;--bad:#f27e72;
+  color-scheme:dark;
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.55 var(--font-body);display:flex;flex-direction:column;-webkit-text-size-adjust:100%}
+button,input,textarea{font:inherit;color:inherit}
+[hidden]{display:none !important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
+
+/* Header */
+.bar{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--rule);flex:none;
+  --claude-color:var(--ink);--claude-background:var(--surface);--claude-font-family:var(--font-body)}
+.brand{display:inline-flex;align-items:center;gap:9px;font:700 19px/1 var(--font-display)}
+.mark{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:4px;background:var(--accent);color:var(--on-accent);font:700 17px/1 var(--font-display)}
+.save{margin-left:auto;font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:8px;text-align:right}
+.save.bad{color:var(--bad)}
+
+/* Buttons */
+.btn{appearance:none;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);font-weight:600;padding:9px 16px;border-radius:6px;cursor:pointer}
+.btn:hover:not(:disabled){filter:brightness(1.1)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn.small{padding:4px 10px;font-size:13.5px}
+.btn.danger{border-color:var(--bad);background:var(--bad);color:var(--on-accent)}
+.link{appearance:none;background:none;border:0;padding:0;color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:2px;font-size:inherit}
+.pick{appearance:none;border:1px solid var(--rule);background:var(--surface);border-radius:999px;padding:3px 11px;font-size:13.5px;cursor:pointer}
+.pick:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.pick:disabled{opacity:.5;cursor:not-allowed}
+
+.notice{border:1px solid var(--rule);border-left:3px solid var(--warn);background:var(--surface);border-radius:6px;padding:8px 12px;font-size:14px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.notice.bad{border-left-color:var(--bad)}
+.notice.info{border-left-color:var(--accent)}
+.notice > span{flex:1 1 220px;min-width:0}
+
+.pill{display:inline-block;font:500 11.5px/1.5 var(--font-mono);letter-spacing:.04em;text-transform:uppercase;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
+.pill.done{background:transparent;border:1px solid var(--good);color:var(--good)}
+.chip{font:500 11.5px/1.5 var(--font-mono);padding:0 7px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.chip.focus{color:var(--accent)}
+.chip.due{color:var(--warn)}
+.chip.up{color:var(--good)}
+.chip.down{color:var(--bad)}
+
+/* Home */
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+#home{flex:1;overflow:auto}
+.home-in{max-width:1040px;margin:0 auto;padding:32px 16px 48px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:40px;align-items:start}
+.start h1{font-size:clamp(30px,4.2vw,40px);line-height:1.08;font-weight:700;margin-bottom:10px}
+.lede{color:var(--muted);max-width:50ch;margin:0 0 20px}
+.start .notice{margin-bottom:16px}
+/* the form is the cover label of an exam booklet: double rule, fields on lines */
+.cover{background:var(--surface);border:2px solid var(--ink);border-radius:3px;padding:5px}
+.cover-in{border:1px solid var(--ink);padding:18px 18px 20px;display:flex;flex-direction:column;gap:16px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field > label,.target legend{font:500 12px/1.4 var(--font-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:0}
+.opt{text-transform:none;letter-spacing:0;font-family:var(--font-body)}
+.cover input[type="text"],.cover textarea{width:100%;border:0;border-bottom:1.5px solid var(--ink);border-radius:0;background:transparent;padding:4px 0 5px;font-size:17px;resize:vertical}
+.cover textarea{font-size:15.5px;min-height:2.6em}
+.cover input::placeholder,.cover textarea::placeholder,#answer::placeholder{color:var(--muted);opacity:.75}
+.try{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;color:var(--muted)}
+.target{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.target label{display:flex;gap:8px;align-items:baseline;font-size:15px;cursor:pointer}
+.target input{accent-color:var(--accent);margin:0;transform:translateY(1px)}
+.cover .btn{align-self:flex-start}
+
+.shelf h2{font-size:22px;font-weight:600;margin-bottom:4px}
+.shelf-sub{color:var(--muted);font-size:14px;margin:0 0 12px}
+.topics{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.topics li{border-bottom:1px solid var(--rule)}
+.topic{appearance:none;width:100%;text-align:left;background:transparent;border:0;padding:12px 6px;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center}
+.topic:hover{background:var(--accent-soft)}
+.t-name{font:600 18px/1.25 var(--font-display);overflow-wrap:anywhere}
+.t-pct{font:500 14px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--muted)}
+.t-meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--muted)}
+.t-bar{grid-column:1/-1}
+.track{height:6px;border-radius:3px;background:var(--rule);overflow:hidden}
+.track > span{display:block;height:100%;background:var(--accent);border-radius:3px}
+.empty{color:var(--muted);margin:0 0 16px}
+.sample-map{margin:0;border:1.5px dashed var(--rule);border-radius:8px;padding:14px 14px 6px;background:var(--surface)}
+.sample-map figcaption{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--muted);margin-bottom:10px}
+.tag{font:500 11.5px/1.5 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--muted);border-radius:3px;padding:0 6px}
+.offer{margin:20px 0 0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:14px;color:var(--muted)}
+.offer:empty{display:none}
+.offer > span{flex:1 1 200px;min-width:0}
+/* Connecting a model outside Claude */
+.connect{background:var(--surface);border:1px solid var(--rule);border-left:3px solid var(--accent);border-radius:6px;padding:16px 16px 14px;margin-bottom:16px;display:flex;flex-direction:column;gap:12px}
+.connect h2{font-size:21px;font-weight:600}
+.connect .sub{margin:-6px 0 0;color:var(--muted);font-size:14px}
+.connect input[type="text"],.connect input[type="password"],.connect select{width:100%;font:inherit;color:inherit;font-size:15px;border:1px solid var(--rule);border-radius:6px;background:var(--paper);padding:7px 9px}
+.connect small{color:var(--muted);font-size:12.5px}
+.connect .try:empty{display:none}
+.with-btn{display:flex;gap:8px;align-items:center}
+.with-btn input{flex:1;min-width:0}
+.with-btn .btn{white-space:nowrap}
+.conn-status{margin:0;font-size:14px;color:var(--muted)}
+.conn-status:empty{display:none}
+.conn-status.bad{color:var(--bad)}
+.conn-status.good{color:var(--good)}
+.conn-actions{display:flex;gap:14px;align-items:center}
+.conn-line{margin:0 0 14px;font-size:14px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.credit{margin:22px 0 0;font-size:13px;color:var(--muted)}
+.credit a{color:var(--accent)}
+
+/* Course */
+#course{flex:1;min-height:0;display:grid;grid-template-columns:minmax(280px,372px) minmax(0,1fr)}
+.map{background:var(--surface);border-right:1px solid var(--rule);overflow:auto;padding:14px 16px 20px;min-width:0}
+.map-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:14px}
+.map-toggle{display:none}
+.map h2{font-size:23px;line-height:1.15;font-weight:700;overflow-wrap:anywhere;margin-bottom:8px}
+.map-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--muted);margin-bottom:12px}
+.total{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;margin-bottom:14px}
+.total b{font:500 15px var(--font-mono);font-variant-numeric:tabular-nums}
+.total .track{height:8px;border-radius:4px}
+.rows{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:9px 8px 9px 9px;border-bottom:1px solid var(--rule);border-left:3px solid transparent}
+.row.focus{background:var(--accent-soft);border-left-color:var(--accent)}
+.row .name{font-weight:500;overflow-wrap:anywhere;line-height:1.3}
+.meter{display:inline-flex;align-items:center;gap:8px}
+.segs{display:inline-flex;gap:3px}
+.seg{position:relative;width:20px;height:8px;border-radius:2px;background:var(--rule)}
+.row.focus .seg{background:var(--surface)}
+.seg.on,.row.focus .seg.on{background:var(--accent)}
+.seg.tgt::after{content:"";position:absolute;right:-2.5px;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:var(--ink);opacity:.6}
+.lv{font:500 13px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--muted)}
+.sub{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:12.5px;color:var(--muted)}
+.marks{font:500 12.5px var(--font-mono);letter-spacing:.12em}
+.marks .p{color:var(--good)}.marks .h{color:var(--warn)}.marks .f{color:var(--bad)}
+.waiting{color:var(--muted);font-size:14px;padding:10px 0;margin:0}
+.legend{margin:12px 0 0;font:400 12px/1.7 var(--font-mono);color:var(--muted)}
+.legend b{color:var(--ink);font-weight:500}
+.notes{margin-top:16px}
+.notes h3,.tools h3{font:500 12px/1.4 var(--font-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.notes ul{margin:0;padding-left:18px;font-size:14px}
+.notes li{margin-bottom:4px;overflow-wrap:anywhere}
+.tools{margin-top:18px;display:flex;flex-direction:column;gap:8px;align-items:flex-start;font-size:14px}
+.tools-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tools textarea{width:100%;min-height:120px;font:400 12.5px/1.5 var(--font-mono);background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:8px}
+.tools small{color:var(--muted)}
+
+.talk{display:flex;flex-direction:column;min-height:0;min-width:0}
+.thread{flex:1;min-height:0;overflow:auto;padding:22px 16px}
+.thread-in{max-width:68ch;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.msg{display:flex;flex-direction:column;gap:4px;min-width:0}
+.who{font:500 11.5px/1.4 var(--font-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.msg.tutor .body{border-left:2px solid var(--accent);padding-left:14px}
+.msg.you{align-self:flex-end;max-width:88%}
+.msg.you .who{text-align:right}
+.msg.you .body{background:var(--surface);border:1px solid var(--rule);border-radius:10px 10px 2px 10px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.body p{margin:0 0 .7em;white-space:pre-line;overflow-wrap:anywhere}
+.body h4{margin:0 0 .4em;font:600 16px/1.3 var(--font-body)}
+.body ul,.body ol{margin:0 0 .7em;padding-left:22px}
+.body li{margin-bottom:.2em;overflow-wrap:anywhere}
+.body blockquote{margin:0 0 .7em;padding-left:12px;border-left:2px solid var(--rule);color:var(--muted)}
+.body pre{margin:0 0 .7em;padding:10px 12px;background:var(--surface);border:1px solid var(--rule);border-radius:6px;overflow-x:auto;font:400 13.5px/1.5 var(--font-mono)}
+.body code{font:400 .9em var(--font-mono);background:var(--surface);border:1px solid var(--rule);padding:0 .3em;border-radius:3px}
+.body pre code{background:none;border:0;padding:0;font-size:inherit}
+.body > :last-child{margin-bottom:0}
+.thinking{color:var(--muted);font-style:italic}
+.waitnote{display:block;margin-top:4px;color:var(--muted);font-size:13.5px}
+.thinking i{display:inline-block;width:5px;height:5px;margin-left:4px;border-radius:50%;background:currentColor;animation:blink 1.2s infinite both}
+.thinking i:nth-child(2){animation-delay:.2s}.thinking i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.donecard{border:1px solid var(--good);border-radius:8px;padding:12px 14px;background:var(--surface)}
+.donecard b{font:600 18px var(--font-display);display:block;margin-bottom:2px}
+
+.composer{flex:none;background:var(--surface);border-top:1px solid var(--rule);padding:10px 16px 12px}
+.composer-in{max-width:68ch;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.quick{display:flex;flex-wrap:wrap;gap:6px}
+.entry{display:flex;gap:8px;align-items:flex-end}
+#answer{flex:1;min-width:0;resize:none;border:1px solid var(--rule);border-radius:8px;background:var(--paper);padding:9px 12px;line-height:1.45;max-height:200px}
+#answer:disabled{opacity:.6}
+.under{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:center;font-size:12.5px;color:var(--muted)}
+.tiers{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+.tiers button{appearance:none;border:1px solid var(--rule);background:transparent;padding:2px 9px;font-size:12.5px;cursor:pointer;color:var(--muted)}
+.tiers button:first-of-type{border-radius:5px 0 0 5px}
+.tiers button + button{margin-left:-7px}
+.tiers button:last-of-type{border-radius:0 5px 5px 0}
+.model{margin-left:2px}
+.tiers.fixed > span:first-child,.tiers.fixed button{display:none}
+.tiers.fixed .model{margin-left:0}
+.tiers button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600;position:relative}
+
+@media (max-width:820px){
+  .home-in{grid-template-columns:minmax(0,1fr);gap:30px;padding-top:22px}
+  #course{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .map{border-right:0;border-bottom:1px solid var(--rule);max-height:52vh;padding:10px 16px 12px}
+  .map-toggle{display:inline}
+  .map h2{font-size:19px;margin-bottom:6px}
+  .map.shut .map-body{display:none}
+  .map.shut .total{margin-bottom:0}
+  .map-meta{margin-bottom:8px}
+  .thread{padding:16px}
+  .msg.you{max-width:94%}
+  .hint{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .thinking i{animation:none;opacity:.6}
+}
+</style>
+</head>
+<body>
+
+<claude-header class="bar">
+  <span class="brand"><span class="mark" aria-hidden="true">?</span>Socratic Tutor</span>
+  <span class="save" id="save" role="status"></span>
+</claude-header>
+
+<main>
+  <section id="home">
+    <div class="home-in">
+      <div class="start">
+        <h1>Learn it by being asked.</h1>
+        <p class="lede">Name a topic. The tutor finds out what you already know, then teaches with one question at a time. Levels are earned, never given.</p>
+        <div id="home-notice"></div>
+        <p class="conn-line" id="conn-line" hidden></p>
+        <form id="connect" class="connect" autocomplete="off" hidden>
+          <h2>Connect a model</h2>
+          <p class="sub">The tutor needs a language model to ask its questions. Use one running on this computer, or a service you hold a key for.</p>
+          <div class="field">
+            <label for="conn-service">Service</label>
+            <select id="conn-service"></select>
+            <small id="conn-hint"></small>
+          </div>
+          <div class="field" id="conn-base-field">
+            <label for="conn-base">Address</label>
+            <input id="conn-base" type="text" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="http://localhost:11434">
+          </div>
+          <div class="field" id="conn-key-field" hidden>
+            <label for="conn-key">API key <span class="opt" id="conn-key-opt"></span></label>
+            <input id="conn-key" type="password" spellcheck="false" autocomplete="off">
+            <small>Kept in this browser and sent only to the address above.</small>
+          </div>
+          <div class="field">
+            <label for="conn-model">Model <span class="opt" id="conn-model-opt"></span></label>
+            <div class="with-btn">
+              <input id="conn-model" type="text" spellcheck="false" autocapitalize="off" list="conn-models" placeholder="Model name">
+              <button class="btn small ghost" type="button" id="conn-find">Find models</button>
+            </div>
+            <datalist id="conn-models"></datalist>
+            <div class="try" id="conn-found"></div>
+          </div>
+          <p class="conn-status" id="conn-status" role="status"></p>
+          <div class="conn-actions">
+            <button class="btn" type="submit" id="conn-save">Connect</button>
+            <button class="link" type="button" id="conn-cancel" hidden>Cancel</button>
+          </div>
+        </form>
+        <form id="new" class="cover" autocomplete="off">
+          <div class="cover-in">
+            <div class="field">
+              <label for="topic">Subject</label>
+              <input id="topic" name="topic" type="text" maxlength="140" required placeholder="What do you want to master?">
+              <div class="try" id="try"><span>Try</span></div>
+            </div>
+            <div class="field">
+              <label for="background">What you already know <span class="opt">(optional)</span></label>
+              <textarea id="background" name="background" rows="2" maxlength="600" placeholder="I use it at work but never learned the theory"></textarea>
+            </div>
+            <fieldset class="target">
+              <legend>Aim for</legend>
+              <label for="target4"><input type="radio" name="target" id="target4" value="4" checked> Level 4: I can do it on my own</label>
+              <label for="target5"><input type="radio" name="target" id="target5" value="5"> Level 5: I can teach it</label>
+            </fieldset>
+            <button class="btn" id="start" type="submit">Start with a diagnostic</button>
+          </div>
+        </form>
+      </div>
+      <div class="shelf">
+        <h2>Your topics</h2>
+        <p class="shelf-sub" id="shelf-sub"></p>
+        <div id="topics"></div>
+        <div class="offer" id="app-offer"></div>
+        <div class="offer" id="backup"></div>
+        <input type="file" id="import-file" accept="application/json,.json" hidden>
+        <p class="credit">Tutoring rules adapted from the socratic-tutor skill in <a href="https://github.com/janestreet/agent_skills">janestreet/agent_skills</a> (MIT License).</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="course" hidden>
+    <aside class="map" id="map" aria-label="Skill map">
+      <div id="map-head"></div>
+      <div class="map-body" id="map-body"></div>
+    </aside>
+    <div class="talk">
+      <div class="thread" id="thread"><div class="thread-in" id="thread-in" role="log"></div></div>
+      <div class="composer">
+        <div class="composer-in">
+          <div id="talk-notice"></div>
+          <div class="quick" id="quick"></div>
+          <div class="entry">
+            <textarea id="answer" rows="2" placeholder="Type your answer" aria-label="Your answer"></textarea>
+            <button class="btn" id="send" type="button">Send</button>
+            <button class="btn ghost" id="stop" type="button" hidden>Stop</button>
+          </div>
+          <div class="under">
+            <span class="tiers" role="group" aria-label="Tutor speed">
+              <span>Tutor</span>
+              <button type="button" id="tier-quick" aria-pressed="false">Quick</button>
+              <button type="button" id="tier-default" aria-pressed="true">Careful</button>
+              <button type="button" id="tier-complex" aria-pressed="false">Deep</button>
+              <button type="button" id="tier-fable" aria-pressed="false">Fable</button>
+              <span class="model" id="model"></span>
+            </span>
+            <span class="hint">Enter sends. Shift+Enter adds a line.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script id="logic">
+/* Pure tutoring logic: no DOM, no network. */
+(function (root) {
+  "use strict";
+
+  var MARK = "<<<STATE>>>";
+  var DIAG_TOP = 3;            // the highest level a connected model's diagnostic can place a subskill at
+  var MSG = "<<<MESSAGE>>>";   // connected models write the state first and the message after this line
+  var PHASES = ["diagnostic", "teaching", "assessment", "complete"];
+  var LEVELS = ["unaware", "heard of it", "can follow along", "can do with help", "can do independently", "can teach it"];
+  var REVIEW_DAYS = { 2: 1, 3: 2, 4: 5, 5: 10 };
+  var DAY = 864e5;
+  var DIAG_QUESTIONS = 5;    // the diagnostic is 3-5 questions; a model that never ends it is moved on
+  var HISTORY = 14;          // recent turns sent to Claude with each message
+  var MAX_DOC = 170000;      // keep a saved topic well under the 256 KiB document cap
+
+  var FIELDS = [
+    "- \"subskills\": [{\"id\":\"s1\",\"name\":\"short name\"}, ...]  only while the state has no subskills",
+    "- \"phase\": \"diagnostic\" | \"teaching\" | \"assessment\" | \"complete\"",
+    "- \"focus\": the id of the subskill you are working on now",
+    "- \"levels\": {\"s1\": 3}  only the subskills whose level you are setting or changing",
+    "- \"checked\": [{\"id\":\"s2\",\"result\":\"pass\" | \"partial\" | \"fail\",\"unprompted\":true}]  what the learner's latest answer showed, if it tested something",
+    "- \"note\": one short sentence recording a new misconception or weakness, if you found one",
+    "- \"covered\": a running summary, under 400 characters, of what has been covered and where you are; rewrite it whenever it changes"
+  ].join("\n");
+
+  var RULES = [
+    "You are a strict personal tutor inside a tutoring app. Take the learner from their current level to real mastery of the topic using the Socratic method: teach mainly by asking questions that make the learner reason, predict and explain. Do not lecture.",
+    "",
+    "THE APP",
+    "- The app shows the learner a live skill map and keeps it between visits. Never draw the map yourself. You update it through the STATE block described at the end.",
+    "- You see only this message, the app's current state, and the most recent turns. Older turns are gone, so keep \"covered\" and \"note\" up to date: they are your memory.",
+    "- You cannot run code or open files. For practical exercises, ask the learner to paste their actual work or output and judge that, not their description of it.",
+    "",
+    "SESSION START (the state has no subskills yet)",
+    "1. Break the topic into 4-10 concrete subskills (fewer for a narrow topic). For a very broad topic, choose the first branch worth working on and say so.",
+    "2. Tell the learner you will ask a few questions, one at a time, to see what they already know.",
+    "3. Ask the first diagnostic question. Return the subskills in STATE with phase \"diagnostic\".",
+    "",
+    "DIAGNOSTIC",
+    "- Ask 3-5 probing questions in total, from easy to hard, one per message. Teach nothing until the diagnostic is done.",
+    "- When it is done: set every subskill's starting level in STATE, set phase \"teaching\", say where you propose to start, and ask whether to start there. The learner may choose another subskill.",
+    "",
+    "LEVELS",
+    "0 unaware. 1 heard of it. 2 can follow along. 3 can do with help. 4 can do independently. 5 can teach it and handle edge cases.",
+    "",
+    "TEACHING LOOP",
+    "- Ask ONE question per message. End the message right after the question. Add no hints, sample answers or teaching after it.",
+    "- Prefer questions that make the learner predict an outcome, explain why, find the flaw in a plausible but wrong claim, apply an idea to a new case, or connect two ideas.",
+    "- When the learner is wrong, do not give the answer. Ask a narrower question that exposes the contradiction in their reasoning. Explain directly only after 2-3 failed attempts, then re-test the same idea from a different angle.",
+    "- When the learner is right, sometimes push back (\"Are you sure? What about X?\"). They should be able to defend a correct answer under pressure.",
+    "- Give a short explanation (a few sentences) only for new material the learner could not derive, then return to questions.",
+    "",
+    "EVALUATION: BE STRICT",
+    "- Levels are earned, not given. Raise a level only after 2 or more independent successful checks, at least one of them unprompted recall (not right after the learner was told the answer). The state gives passes_since_change for each subskill.",
+    "- A vague or partly correct answer is not correct. Probe until you know whether the learner understands. Never credit the learner with an insight they did not express.",
+    "- Spaced review: now and then re-test an earlier subskill without warning. The state says when each subskill was last checked and sets review_due after a break. When the learner returns, test review_due subskills first. If a review fails, lower the level and revisit.",
+    "- Level 5 needs an edge case or adversarial question handled AND an explanation clear enough that you would trust the learner to teach it.",
+    "- Do not flatter. \"Not quite. Why would X happen if Y were true?\" beats \"Great try!\".",
+    "",
+    "COMPLETION",
+    "- When every subskill has reached target_level, set phase \"assessment\" and run a final mixed assessment: at least one question per subskill and one problem that integrates them, still one question per message.",
+    "- If the learner passes, set phase \"complete\" and summarize their weakest areas. If not, set phase \"teaching\" and go back to the loop.",
+    "",
+    "LEARNER COMMANDS",
+    "- \"harder\" or \"easier\": adjust the difficulty.",
+    "- \"just tell me\": answer the current question directly, this once, then carry on.",
+    "- \"I don't know\": counts as a failed attempt.",
+    "- A side question: answer it briefly, then return to the loop.",
+    "",
+    "OUTPUT FORMAT (every message, no exceptions)",
+    "First write your message to the learner in plain Markdown: short paragraphs, fenced code blocks for code. Write maths in plain text, like P(A|B) = P(B|A) x P(A) / P(B); the app does not render LaTeX. Then, on its own line, write exactly:",
+    MARK,
+    "and after it one JSON object, with nothing after the object. The learner never sees this part. Fields (leave out any that do not apply):",
+    FIELDS,
+    "If nothing changed, still write the marker followed by {}."
+  ].join("\n");
+
+  /* Models connected outside Claude get the same rules with a different output format: a verdict line, then the state,
+     then the message. A small model keeps that order far more reliably than a state block left to the end, and having
+     judged the answer first it does not open with praise for a wrong one. */
+  var FORMAT_STRICT = [
+    "OUTPUT FORMAT (every message, no exceptions). Three parts, in this order:",
+    "1. One line: VERDICT: correct, VERDICT: partly, VERDICT: wrong, or VERDICT: none (the learner's latest message was not an answer).",
+    "2. The line " + MARK + " and then one JSON object. The learner never sees parts 1 and 2. Fields (leave out any that do not apply):",
+    FIELDS,
+    "If nothing changed, write {}.",
+    "3. The line " + MSG + " and then your message to the learner in plain Markdown: short paragraphs, fenced code blocks for code, maths in plain text like P(A|B) = P(B|A) x P(A) / P(B), never LaTeX."
+  ].join("\n");
+  function rulesFor(strict) { return strict ? RULES.slice(0, RULES.indexOf("OUTPUT FORMAT")) + FORMAT_STRICT : RULES; }
+
+  /* A command-line app takes one piece of text, not a list of turns. */
+  function flatten(messages) {
+    if (typeof messages === "string") return messages;
+    if (!messages || !messages.length) return "";
+    var last = String(messages[messages.length - 1].content);
+    if (messages.length === 1) return last;
+    var out = [String(messages[0].content)], mid = messages.slice(1, -1);
+    if (mid.length) out.push("CONVERSATION SO FAR\n" + mid.map(function (m) { return (m.role === "assistant" ? "TUTOR: " : "LEARNER: ") + m.content; }).join("\n\n"));
+    out.push("THE LEARNER'S NEW MESSAGE\n" + last);
+    return out.join("\n\n");
+  }
+
+  function clip(s, n) { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n) : s; }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  var KEYS = ["subskills", "phase", "focus", "levels", "checked", "note", "covered"];
+  /* Smaller models are asked to judge the learner's answer on a first line, before they write anything else. */
+  var VERDICT_LINE = /^\s*[`*]{0,2}VERDICT[`*]{0,2}\s*:?\s*[`*]{0,2}\s*([a-z]+)?[^\n]*(?:\n|$)/i;
+  var VERDICTS = { correct: "correct", right: "correct", partly: "partly", partial: "partly", partially: "partly", wrong: "wrong", incorrect: "wrong", none: "none" };
+
+  /* For models that drop or mangle the marker: a near-miss marker, or a reply that simply ends with the state object. */
+  function looseCut(text) {
+    var m = /<{2,4}\s*STATE\s*>{2,4}/i.exec(text);
+    if (m) return { at: m.index, tail: text.slice(m.index + m[0].length) };
+    var t = text.replace(/\s+$/, "").replace(/`{3}$/, "").replace(/\s+$/, "");
+    if (t.charAt(t.length - 1) !== "}") return null;
+    var from = t.length;
+    for (var tries = 0; tries < 40 && from > 0; tries++) {
+      from = t.lastIndexOf("{", from - 1);
+      if (from < 0 || t.length - from > 6000) break;
+      var v = null;
+      try { v = JSON.parse(t.slice(from)); } catch (e) { continue; }
+      if (v && typeof v === "object" && !Array.isArray(v) && KEYS.some(function (k) { return Object.prototype.hasOwnProperty.call(v, k); })) return { at: from, tail: t.slice(from) };
+    }
+    return null;
+  }
+
+  /* Models often write maths as LaTeX, which the page does not render. Text inside explicit maths delimiters is turned
+     into plain text; code blocks and inline code are left alone. */
+  function plainMath(text) {
+    text = String(text || "");
+    if (!/\\[(\[]|\$|\\$/.test(text)) return text;
+    function clean(m) {
+      for (var i = 0; i < 3; i++) m = m.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "($1) / ($2)");
+      return m.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\s*\{([^{}]*)\}/g, "$1")
+        .replace(/\\(?:left|right|displaystyle)\b/g, "")
+        .replace(/\\mid\b/g, "|").replace(/\\(?:cdot|times)\b/g, "\u00D7").replace(/\\div\b/g, "\u00F7")
+        .replace(/\\neg\b\s*/g, "not ").replace(/\\cap\b/g, "\u2229").replace(/\\cup\b/g, "\u222A")
+        .replace(/\\approx\b/g, "\u2248").replace(/\\(?:leq|le)\b/g, "\u2264").replace(/\\(?:geq|ge)\b/g, "\u2265").replace(/\\(?:neq|ne)\b/g, "\u2260")
+        .replace(/\\sum\b/g, "\u2211").replace(/\\(?:rightarrow|to)\b/g, "\u2192")
+        .replace(/\\([%$#&_{}])/g, "$1").replace(/\\[,;:! ]/g, " ")
+        .replace(/[ \t]{2,}/g, " ").trim();
+    }
+    // Split out fenced blocks and inline code first; only the prose between them is touched.
+    return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map(function (part, i, all) {
+      if (i % 2) return part;
+      var out = part.replace(/\\\(([\s\S]*?)\\\)/g, function (_, m) { return clean(m); })
+        .replace(/\\\[([\s\S]*?)\\\]/g, function (_, m) { return clean(m); })
+        .replace(/\$\$([\s\S]*?)\$\$/g, function (_, m) { return clean(m); })
+        // $P(A)$: single dollars count as maths only when what they hold looks like maths, so "$5 and $7" is left alone.
+        .replace(/\$([^\s$](?:[^$\n]{0,78}[^\s$])?)\$/g, function (all, m) { return /[A-Za-z]/.test(m) && (/[\\(=^_|]/.test(m) || m.length <= 3) ? clean(m) : all; });
+      // The end of the text while it is still arriving: maths whose closing delimiter has not come yet.
+      if (i === all.length - 1) out = out.replace(/(?:\\[(\[]|\$\$)([\s\S]*)$/, function (_, m) {
+        return clean(m).replace(/\\[a-zA-Z]*(?:\s*\{[^{}]*\})*(?:\s*\{[^{}]*)?\s*$/, "").trim();   // a command not complete yet
+      }).replace(/\\$/, "");
+      return out;
+    }).join("");
+  }
+
+  /* Some local models write their reasoning inline between <think> tags. The learner should not see it. */
+  function stripThink(text) {
+    text = String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "");
+    var i = text.search(/<think>/i);
+    return (i >= 0 ? text.slice(0, i) : text).replace(/^\s+/, "");
+  }
+
+  /* True when a reply's state block cannot be used as it is: missing, or without the skill map a new topic needs. */
+  function needsRepair(c, update) {
+    if (!update || typeof update !== "object") return true;
+    if (c.subskills.length) return false;
+    return !namedSubskills(update);
+  }
+
+  /* A second, smaller request for the state block alone, for when a reply came back without a usable one. */
+  function buildStateRequest(c, learnerText, say, now, verdict) {
+    return [{ role: "user", content: [
+      "You keep the records for a tutoring app. Below are the app's current state, the learner's latest message and the tutor's reply to it. Write the state update that belongs with the tutor's reply.",
+      "Reply with ONLY one JSON object and no other text. Fields (leave out any that do not apply):",
+      c.subskills.length ? FIELDS.split("\n").slice(1).join("\n") : FIELDS,
+      "Levels: 0 unaware. 1 heard of it. 2 can follow along. 3 can do with help. 4 can do independently. 5 can teach it.",
+      "Be strict: \"pass\" is only for a fully correct answer, and a level rises only after two or more passes. " + (c.subskills.length ? "Do not include \"subskills\"." : "The state has no subskills yet, so you must return \"subskills\" (4-10 of them) and \"focus\"."),
+      "",
+      "APP STATE",
+      JSON.stringify(stateFor(c, now), null, 1),
+      "",
+      "LEARNER'S MESSAGE",
+      clip(learnerText, 3000),
+      "",
+      "TUTOR'S REPLY",
+      clip(say, 3000)
+    ].concat(verdict && verdict !== "none" ? ["", "The tutor judged the learner's message as: " + verdict + ". \"checked\" must agree with that."] : []).join("\n") }];
+  }
+
+  /* Split the tutor's reply into what the learner sees and the state block after the marker. */
+  /* Removes a marker that is still arriving at the end of streamed text. */
+  function dropPartial(text, marker) {
+    for (var k = Math.min(marker.length - 1, text.length); k > 0; k--) {
+      if (text.slice(text.length - k) === marker.slice(0, k)) return text.slice(0, text.length - k);
+    }
+    return text;
+  }
+
+  /* Where each top-level JSON object in a piece of text starts and ends. */
+  function objectsIn(text) {
+    var out = [], depth = 0, start = -1, inStr = false, esc = false;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (inStr) { if (esc) esc = false; else if (ch === "\\") esc = true; else if (ch === '"') inStr = false; continue; }
+      if (ch === '"' && depth > 0) inStr = true;
+      else if (ch === "{") { if (depth === 0) start = i; depth++; }
+      else if (ch === "}" && depth > 0) { depth--; if (depth === 0) out.push({ from: start, to: i + 1 }); }
+    }
+    return out;
+  }
+
+  /* State first, message after: the message is whatever follows the last complete object. While a further object is
+     still arriving (a model sometimes writes {} and then the real one) there is no message yet. */
+  function afterState(tail) {
+    var objs = objectsIn(tail), end = objs.length ? objs[objs.length - 1].to : -1;
+    var rest = end < 0 ? "" : dropPartial(tail.slice(end), MSG).replace(/^[\s`]+/, "");
+    if (!rest || rest.charAt(0) === "{") return { say: "", tail: tail };
+    return { say: rest, tail: tail.slice(0, end) };
+  }
+
+  /* Split the tutor's reply into what the learner sees, the state block, and the verdict line if there is one.
+     Two layouts are read: message, marker, state (Claude) and verdict, marker, state, message marker, message (connected models). */
+  function splitReply(text) {
+    text = String(text || "");
+    var verdict = null, lead = VERDICT_LINE.exec(text);
+    if (lead) { verdict = VERDICTS[(lead[1] || "").toLowerCase()] || null; text = text.slice(lead[0].length); }
+    else if (/^\s*[`*]{0,2}V(E(R(D(I(C(T)?)?)?)?)?)?$/i.test(text)) text = "";     // the verdict line, still arriving
+    var say, tail = null, i = text.indexOf(MARK), m = text.indexOf(MSG);
+    var loose = i < 0 && m < 0 ? looseCut(text) : null;
+    if (m >= 0) {
+      say = text.slice(m + MSG.length);
+      tail = i >= 0 && i < m ? text.slice(i + MARK.length, m) : text.slice(0, m);
+      var again = say.indexOf(MARK);                     // a second state block after the message
+      if (again >= 0) { if (!parseTail(tail)) tail = say.slice(again + MARK.length); say = say.slice(0, again); }
+    }
+    else if (i >= 0) {
+      say = text.slice(0, i); tail = text.slice(i + MARK.length);
+      if (!say.trim()) { var sf = afterState(tail); say = sf.say; tail = sf.tail; }   // state first, message marker missing or still arriving
+    }
+    else if (lead && /^\s*(```[a-z]*\s*)?\{/i.test(text)) { var sf2 = afterState(text); say = sf2.say; tail = sf2.tail; }   // the state without its marker
+    else if (loose) {
+      tail = loose.tail;
+      say = text.slice(0, loose.at).replace(/\n[*_#\s]*(state( block| update)?|json)[*_\s]*:?[*_\s]*$/i, "");
+    }
+    else say = dropPartial(text, MARK);
+    say = plainMath(say).trim();
+    var fences = (say.match(/```/g) || []).length;
+    if (fences % 2 === 1 && /```[a-z]*\s*$/i.test(say)) say = say.replace(/```[a-z]*\s*$/i, "").trim();
+    return { say: say, tail: tail, verdict: verdict };
+  }
+
+  function parseTail(tail) {
+    if (!tail) return null;
+    function obj(text) {
+      try { var v = JSON.parse(text); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch (e) { return null; }
+    }
+    var a = tail.indexOf("{"), b = tail.lastIndexOf("}");
+    if (a < 0 || b <= a) return null;
+    var whole = obj(tail.slice(a, b + 1));
+    if (whole) return whole;
+    // Not one clean object: a model sometimes writes {} and then the real one. Take every object that parses, later ones winning.
+    var merged = null;
+    objectsIn(tail).forEach(function (o) {
+      var v = obj(tail.slice(o.from, o.to)), k;
+      if (!v) return;
+      merged = merged || {};
+      for (k in v) merged[k] = v[k];
+    });
+    return merged;
+  }
+
+  function newId() { return "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+  function newCourse(topic, background, target, now) {
+    return {
+      v: 1, id: newId(), topic: clip(String(topic).trim(), 140), background: clip(String(background || "").trim(), 600),
+      target: target === 5 ? 5 : 4, phase: "diagnostic", focus: null, turn: 0,
+      subskills: [], notes: [], covered: "", log: [], createdAt: now, updatedAt: now
+    };
+  }
+
+  function openingMessage(c) {
+    return "Teach me: " + c.topic +
+      (c.background ? "\nWhat I already know: " + c.background : "") +
+      "\nI want to reach level " + c.target + " on every subskill.";
+  }
+
+  function intOr(v, d) { var n = Math.round(Number(v)); return isFinite(n) ? n : d; }
+
+  /* Rebuild a topic from stored data, dropping anything malformed. Returns null if it is not a topic. */
+  function normalize(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var id = String(raw.id || ""), topic = String(raw.topic || "").trim();
+    if (!/^[A-Za-z0-9_-]{3,60}$/.test(id) || !topic) return null;
+    var c = {
+      v: 1, id: id, topic: clip(topic, 140), background: clip(raw.background || "", 600),
+      target: raw.target === 5 ? 5 : 4,
+      phase: PHASES.indexOf(raw.phase) >= 0 ? raw.phase : "diagnostic",
+      focus: null, turn: Math.max(0, intOr(raw.turn, 0)),
+      subskills: [], notes: [], covered: clip(raw.covered || "", 600), log: [],
+      createdAt: intOr(raw.createdAt, 0), updatedAt: intOr(raw.updatedAt, 0)
+    };
+    (Array.isArray(raw.subskills) ? raw.subskills : []).slice(0, 10).forEach(function (s) {
+      if (!s || typeof s !== "object" || !s.id || !s.name) return;
+      c.subskills.push({
+        id: clip(s.id, 16), name: clip(s.name, 70),
+        level: Math.max(0, Math.min(5, intOr(s.level, 0))),
+        passes: Math.max(0, intOr(s.passes, 0)),
+        recent: (Array.isArray(s.recent) ? s.recent : []).filter(function (r) { return r === "p" || r === "h" || r === "f"; }).slice(-5),
+        lastTurn: s.lastTurn == null ? null : intOr(s.lastTurn, null),
+        lastAt: s.lastAt == null ? null : intOr(s.lastAt, null)
+      });
+    });
+    if (raw.focus != null && c.subskills.some(function (s) { return s.id === String(raw.focus); })) c.focus = String(raw.focus);
+    (Array.isArray(raw.notes) ? raw.notes : []).slice(-12).forEach(function (n) { if (typeof n === "string" && n.trim()) c.notes.push(clip(n.trim(), 240)); });
+    (Array.isArray(raw.log) ? raw.log : []).forEach(function (t) {
+      if (!t || (t.r !== "u" && t.r !== "a") || typeof t.t !== "string" || !t.t.trim()) return;
+      c.log.push({ r: t.r, t: clip(t.t, 8000), at: intOr(t.at, 0) });
+    });
+    return c;
+  }
+
+  /* Apply the tutor's state block to a topic. Returns {id: {from, to}} for every level that changed. */
+  function checkList(v) { return Array.isArray(v) ? v : v && typeof v === "object" && v.id != null ? [v] : []; }
+
+  function applyUpdate(c, u, now) {
+    var changes = {};
+    if (!u || typeof u !== "object") return changes;
+    if (!c.subskills.length && Array.isArray(u.subskills)) {
+      var seen = {};
+      u.subskills.slice(0, 10).forEach(function (s) {
+        if (!s || typeof s !== "object") return;
+        var id = clip(String(s.id == null ? "" : s.id).trim(), 16), name = clip(String(s.name == null ? "" : s.name).trim(), 70);
+        if (!id || !name || seen[id]) return;
+        seen[id] = true;
+        c.subskills.push({ id: id, name: name, level: 0, passes: 0, recent: [], lastTurn: null, lastAt: null });
+      });
+    }
+    var by = {};
+    c.subskills.forEach(function (s) { by[s.id] = s; });
+    checkList(u.checked).forEach(function (k) {
+      if (!k || typeof k !== "object") return;
+      var s = by[String(k.id)], code = { pass: "p", partial: "h", fail: "f" }[k.result];
+      if (!s || !code) return;
+      s.recent = s.recent.concat(code).slice(-5);
+      if (code === "p") s.passes += 1;
+      s.lastTurn = c.turn; s.lastAt = now;
+    });
+    if (u.levels && typeof u.levels === "object" && !Array.isArray(u.levels)) Object.keys(u.levels).forEach(function (id) {
+      var s = by[id], n = Math.round(Number(u.levels[id]));
+      if (!s || !isFinite(n)) return;
+      var lv = Math.max(0, Math.min(5, n));
+      if (lv !== s.level) { changes[id] = { from: s.level, to: lv }; s.level = lv; s.passes = 0; }
+      if (s.lastAt == null) { s.lastAt = now; s.lastTurn = c.turn; }
+    });
+    if (PHASES.indexOf(u.phase) >= 0) c.phase = u.phase;
+    if (u.focus != null && by[String(u.focus)]) c.focus = String(u.focus);
+    if (typeof u.note === "string" && u.note.trim()) {
+      var note = clip(u.note.trim(), 240), key = note.toLowerCase();
+      if (!c.notes.some(function (n) { return n.toLowerCase() === key; })) c.notes = c.notes.concat(note).slice(-12);
+    }
+    if (typeof u.covered === "string" && u.covered.trim()) c.covered = clip(u.covered.trim(), 600);
+    return changes;
+  }
+
+  /* Returns a new topic with the exchange recorded and the tutor's update applied. */
+  function commitTurn(c, learnerText, say, update, now) {
+    var next = clone(c);
+    next.turn += 1;
+    var changes = applyUpdate(next, update, now);
+    if (next.phase === "diagnostic" && next.subskills.length && next.turn > DIAG_QUESTIONS + 1) next.phase = "teaching";
+    if (next.subskills.length && !next.focus) next.focus = next.subskills[0].id;
+    next.log.push({ r: "u", t: clip(learnerText, 8000), at: now }, { r: "a", t: clip(say, 8000), at: now });
+    next.updatedAt = now;
+    return { course: next, changes: changes };
+  }
+
+  function reviewDue(s, now) {
+    if (s.level < 2 || !s.lastAt) return false;
+    return now - s.lastAt >= REVIEW_DAYS[s.level] * DAY;
+  }
+  function dueList(c, now) { return c.subskills.filter(function (s) { return reviewDue(s, now); }); }
+
+  function overall(c) {
+    if (!c.subskills.length) return 0;
+    var sum = c.subskills.reduce(function (a, s) { return a + s.level; }, 0);
+    return Math.round(100 * sum / (5 * c.subskills.length));
+  }
+
+  function lastChecked(s, c, now) {
+    if (s.lastTurn == null || !s.lastAt) return "never";
+    var turns = Math.max(0, c.turn - s.lastTurn), days = Math.floor((now - s.lastAt) / DAY);
+    return turns + " turns ago" + (days >= 1 ? ", " + days + " days ago" : "");
+  }
+
+  function stateFor(c, now) {
+    return {
+      topic: c.topic,
+      learner_background: c.background || "not stated",
+      target_level: c.target,
+      phase: c.phase,
+      focus: c.focus,
+      turn: c.turn + 1,
+      earlier_turns_not_shown: Math.max(0, c.log.length - HISTORY),
+      subskills: c.subskills.map(function (s) {
+        return { id: s.id, name: s.name, level: s.level, passes_since_change: s.passes, last_checked: lastChecked(s, c, now), review_due: reviewDue(s, now) };
+      }),
+      notes: c.notes,
+      covered: c.covered
+    };
+  }
+
+  /* The last thing the model reads. Smaller models follow what is said here far better than rules stated once at the top. */
+  function reminder(c, strict, graded) {
+    var tail = "the " + MARK + " line and the JSON object";
+    var over = c.turn >= DIAG_QUESTIONS;
+    if (strict) {
+      if (!c.subskills.length) return ["(App reminder: this is the start of the topic. Reply in exactly this order:",
+        "1. `VERDICT: none`",
+        "2. The " + MARK + " line, then the JSON object. It must list \"subskills\" (4-10 of them) and set \"focus\".",
+        "3. The " + MSG + " line, then a short message to the learner that ends with your first diagnostic question. Do not list the subskills in it; the app shows them.)"].join("\n");
+      var inFocus = null;
+      c.subskills.forEach(function (x) { if (x.id === c.focus) inFocus = x; });
+      var message = c.phase === "complete" ? "your message to the learner."
+        : c.phase === "assessment" ? "your message to the learner. This is the final assessment: no praise, one question per message, at least one on each subskill and one problem that combines them. When the learner has passed, set \"phase\" to \"complete\" and name their weakest areas; if they fail, set \"phase\" to \"teaching\". One question only."
+        : c.phase !== "diagnostic" ? "your message to the learner. " + (inFocus ? "Work on subskill " + inFocus.id + " (" + inFocus.name + "), now at level " + inFocus.level + " of " + c.target + ". " : "") +
+          "Do not open with praise. After `wrong` or `partly`: do not explain or give the answer (unless the learner said \"just tell me\" or has failed this point 2-3 times); ask one narrower question that exposes the mistake. One question only."
+        : over ? "your message to the learner: the diagnostic is over (you have asked " + c.turn + " questions). Say where you propose to start, and ask whether to start there."
+        : "your message to the learner: no praise, no teaching, no corrections. You are in the diagnostic and have asked " + c.turn + " of its 3-5 questions; unless it is done, ask the next diagnostic question. One question only.";
+      var first = graded === "none" ? "1. `VERDICT: none`. Write exactly this line: the learner's latest message is not an answer to your question. Respond to it briefly in your message."
+        : graded ? "1. `VERDICT: " + graded + "`. Write exactly this line: the app has already graded the learner's latest message as " + graded + ", and your message must agree with that."
+        : "1. First decide what the learner's latest message is. If it is a request, a question or a comment rather than an answer, write `VERDICT: none`. Otherwise check what it claims against the facts and write `VERDICT: correct`, `VERDICT: partly` or `VERDICT: wrong`. A false claim is `wrong` however confidently it is stated, and \"I don't know\" is `wrong`.";
+      return ["(App reminder. Never mention this reminder. Never ask a question you have already asked. Reply in exactly this order:",
+        first,
+        "2. The " + MARK + " line, then the JSON object with only what changed. \"checked\" must agree with your verdict. Do not repeat the subskills list." +
+          (c.phase === "diagnostic" && over ? " It must set every subskill's starting level in \"levels\" and set \"phase\" to \"teaching\"." : ""),
+        "3. The " + MSG + " line, then " + message + ")"].join("\n");
+    }
+    if (!c.subskills.length) return "(App reminder: this is the start of the topic. Write a short message to the learner that ends with your first diagnostic question. Do not list the subskills in it; the app shows them. Then write " +
+      tail + ", which must list \"subskills\" (4-10 of them) and set \"focus\".)";
+    tail += " with only what changed. Do not repeat the subskills list.";
+    var diag = over
+      ? "The diagnostic is over: you have asked " + c.turn + " questions. Now set every subskill's starting level in \"levels\", set \"phase\" to \"teaching\", tell the learner where you propose to start, and ask whether to start there."
+      : "You are in the diagnostic and have asked " + c.turn + " of its 3-5 questions. Unless it is done, ask the next diagnostic question and teach nothing.";
+    if (c.phase === "diagnostic") return "(App reminder: " + diag + " One question per message, no flattery. Then write " + tail + ")";
+    if (c.phase === "complete") return "(App reminder: write your message to the learner. Then write " + tail + ")";
+    return "(App reminder: one question per message, no flattery. Write your message to the learner. Then write " + tail + ")";
+  }
+
+  /* A connected model grades the answer in a request of its own before it writes its reply. Asked only to grade, a
+     small model is far less likely to call a confident wrong answer correct. The request starts with the same rules
+     text as the tutoring request, so a local model server reuses what it has already read instead of reading both. */
+  function buildGradeRequest(c, learnerText) {
+    var last = "";
+    for (var i = c.log.length - 1; i >= 0; i--) if (c.log[i].r === "a") { last = c.log[i].t; break; }
+    return [{ role: "user", content: rulesFor(true) + "\n\n" + [
+      "END OF THE TUTOR'S RULES. This request is different: do not tutor, and do not use the output format above. Your only job here is to grade one answer.",
+      "", "Topic: " + c.topic + ".",
+      "", "The tutor's last message:", clip(last, 2000), "", "The learner's reply:", clip(learnerText, 3000), "",
+      "Grade the learner's reply against the facts of the subject, not against how confident it sounds.",
+      "- \"correct\": it answers the question and everything it claims is true.",
+      "- \"partly\": what it says is true but it is incomplete or vague.",
+      "- \"wrong\": it contains a false claim, or the learner says they do not know.",
+      "- \"none\": it is not an attempt to answer (a request, a question of their own, a comment).",
+      "", "Reply with ONLY one JSON object: {\"why\": \"<one short sentence>\", \"verdict\": \"correct\" | \"partly\" | \"wrong\" | \"none\"}"
+    ].join("\n") }];
+  }
+  function parseGrade(text) {
+    var v = parseTail(stripThink(text));
+    return v && typeof v.verdict === "string" ? VERDICTS[v.verdict.trim().toLowerCase()] || null : null;
+  }
+  /* Whether a turn is graded first: a connected model, a topic under way, and a message the page cannot classify itself. */
+  function gradeFirst(c, learnerText) { return c.subskills.length > 0 && c.phase !== "complete" && !plainCase(learnerText); }
+
+  /* A small model opens with praise however it is told not to. Take a short opening cheer off the message, and where
+     the answer was right say so plainly instead. */
+  var CHEER = "(?:(?:that(?:'s| is|\u2019s) )?(?:a |an )?(?:great|excellent|good|nice|perfect|awesome|fantastic|wonderful|well done|impressive|brilliant)\\b[^.!?:,\\n]{0,40}|the (?:example|answer|explanation) you (?:provided|gave) is (?:excellent|great|perfect))";
+  var CHEER_DONE = new RegExp("^\\s*" + CHEER + "!\\s+(?=\\S)", "i"), CHEER_COMING = new RegExp("^\\s*" + CHEER + "!?\\s*$", "i");
+  function dropPraise(say, verdict, arriving) {
+    say = String(say || "");
+    if (arriving && CHEER_COMING.test(say)) return "";     // the cheer is still being written: show nothing yet
+    var m = CHEER_DONE.exec(say);
+    if (!m) return say;
+    var rest = say.slice(m[0].length);
+    return (verdict === "correct" ? "Correct. " : "") + rest.charAt(0).toUpperCase() + rest.slice(1);
+  }
+
+  /* Messages the page can classify without the model. Small models call nearly everything an answer, so a question,
+     one of the app's own commands or a bare acknowledgement is never counted as a check, and "I don't know" always fails. */
+  function plainCase(text) {
+    var t = String(text || "").trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
+    if (!t) return null;
+    if (/^(i )?(do not|don't|dont) know\b[\s.!]*$/.test(t) || /^(no idea|not sure|idk)[\s.!]*$/.test(t)) return "wrong";
+    if (/\?\s*$/.test(t)) return "none";
+    if (/^(harder|easier|just tell me|tell me|skip|hint|give me a hint)[\s.!]*$/.test(t)) return "none";
+    if (t.split(/\s+/).length <= 5 && /^(yes|yeah|yep|ok|okay|sure|thanks|thank you|got it|go ahead|continue|next|ready|let's|lets|start)\b/.test(t)) return "none";
+    return null;
+  }
+
+  /* Hold a connected model's record to its own verdict, and keep the skill map moving when the model does not.
+     Replies without a verdict (Claude's) are returned untouched.
+     - A check cannot be better than the verdict, and a message that was not an answer is not a check.
+     - While teaching, a judged answer with no check logged is recorded against the subskill in focus.
+     - While teaching, a level rises one step at a time and only when earned: two passes since it last changed
+       (three for level 5). The page makes that step itself if the model forgets to, up to the target level.
+     - When the subskill in focus reaches the target the focus moves to the next one below it, and when none is
+       left the final assessment starts.
+     - In the diagnostic the tutor places levels itself, up to level 3 (levels 4 and 5 are reached by checked answers,
+       not by placement), and a wrong answer cannot raise the subskill it tested. */
+  function applyVerdict(c, update, verdict, learnerText) {
+    if (!verdict) return update;
+    verdict = plainCase(learnerText) || verdict;
+    var out = update && typeof update === "object" && !Array.isArray(update) ? clone(update) : {};
+    var result = { correct: "pass", partly: "partial", wrong: "fail" }[verdict], by = {};
+    c.subskills.forEach(function (x) { by[x.id] = x; });
+    var checks = checkList(out.checked).filter(function (k) { return k && typeof k === "object" && by[String(k.id)]; });
+    if (!result) checks = [];
+    else {
+      checks.forEach(function (k) {
+        if (verdict === "wrong") k.result = "fail";
+        else if (verdict === "partly" && k.result === "pass") k.result = "partial";
+      });
+      if (!checks.length && c.phase === "teaching" && c.focus && by[c.focus]) checks = [{ id: c.focus, result: result }];
+    }
+    if (checks.length) out.checked = checks; else delete out.checked;
+    var had = out.levels && typeof out.levels === "object" && !Array.isArray(out.levels), levels = had ? out.levels : {};
+    var tested = {};
+    if (c.focus) tested[c.focus] = true;
+    checks.forEach(function (k) { tested[String(k.id)] = true; });
+    function passesNow(id) { return by[id].passes + checks.filter(function (k) { return String(k.id) === id && k.result === "pass"; }).length; }
+    Object.keys(levels).forEach(function (id) {
+      var sk = by[id], want = Math.round(Number(levels[id]));
+      if (!sk || !isFinite(want) || want <= sk.level) return;                    // lowering a level is always allowed
+      if (c.phase === "diagnostic") {
+        if ((verdict === "wrong" || verdict === "partly") && tested[id]) delete levels[id];
+        else if (want > DIAG_TOP) { if (sk.level >= DIAG_TOP) delete levels[id]; else levels[id] = DIAG_TOP; }
+        return;
+      }
+      if (verdict !== "correct" || passesNow(id) < 2) delete levels[id];
+      else levels[id] = sk.level + 1;
+    });
+    if (c.phase === "teaching") {
+      if (verdict === "correct") checks.forEach(function (k) {
+        var id = String(k.id), sk = by[id];
+        if (k.result !== "pass" || levels[id] != null || sk.level >= c.target) return;
+        if (passesNow(id) >= (sk.level >= 4 ? 3 : 2)) levels[id] = sk.level + 1;
+      });
+      if (out.phase == null || out.phase === "teaching") {
+        var levelOf = function (x) { var v = Math.round(Number(levels[x.id])); return levels[x.id] != null && isFinite(v) ? Math.max(0, Math.min(5, v)) : x.level; };
+        var below = c.subskills.filter(function (x) { return levelOf(x) < c.target; });
+        var focus = out.focus != null && by[String(out.focus)] ? String(out.focus) : c.focus;
+        if (!below.length) out.phase = "assessment";
+        else if (focus && by[focus] && levelOf(by[focus]) >= c.target) out.focus = below[0].id;
+      }
+    }
+    if (had || Object.keys(levels).length) out.levels = levels;
+    return out;
+  }
+
+  function filled(v) {
+    if (v == null || v === "") return false;
+    if (Array.isArray(v)) return v.length > 0;
+    return typeof v !== "object" || Object.keys(v).length > 0;
+  }
+  function namedSubskills(u) {
+    return !!u && Array.isArray(u.subskills) && u.subskills.some(function (x) { return x && typeof x === "object" && x.id && x.name; });
+  }
+  /* Combine the state block from the tutor's reply with the one from the follow-up request. The reply's own fields win; the follow-up fills the gaps. */
+  function mergeUpdates(own, extra) {
+    function obj(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : null; }
+    own = obj(own); extra = obj(extra);
+    if (!own || !extra) return own || extra;
+    var out = {}, k;
+    for (k in extra) if (filled(extra[k])) out[k] = extra[k];
+    for (k in own) if (filled(own[k]) && !(k === "subskills" && !namedSubskills(own))) out[k] = own[k];
+    return out;
+  }
+
+  /* The turns the model reads: rules and state first, recent history, then the learner's new message. */
+  function buildInput(c, learnerText, now, opts) {
+    var strict = !!(opts && opts.verdict);
+    var msgs = [{ role: "user", content: rulesFor(strict) + "\n\nAPP STATE (authoritative; the app rewrites it before every message)\n" + JSON.stringify(stateFor(c, now), null, 1) }];
+    c.log.slice(-HISTORY).forEach(function (t) {
+      msgs.push({ role: t.r === "a" ? "assistant" : "user", content: clip(t.t, 3000) });
+    });
+    msgs.push({ role: "user", content: clip(learnerText, 6000) + "\n\n" + reminder(c, strict, strict && VERDICTS[opts.graded] ? opts.graded : null) });
+    return msgs;
+  }
+
+  /* A plain copy small enough to store as one document: oldest turns are dropped first. */
+  function serialize(c) {
+    var d = clone(c);
+    while (d.log.length > 4 && JSON.stringify(d).length > MAX_DOC) d.log.splice(0, 2);
+    return d;
+  }
+
+  /* A block the socratic-tutor skill accepts after "resume from:". */
+  function exportState(c) {
+    var lines = ["resume from:", "Topic: " + c.topic + " (target level " + c.target + "/5, phase: " + c.phase + ")", "Skill map, levels 0-5:"];
+    c.subskills.forEach(function (s) { lines.push("- " + s.name + ": " + s.level + "/5" + (c.focus === s.id ? " (current focus)" : "")); });
+    if (c.notes.length) { lines.push("Misconceptions and weak spots:"); c.notes.forEach(function (n) { lines.push("- " + n); }); }
+    if (c.covered) lines.push("Covered so far: " + c.covered);
+    return lines.join("\n");
+  }
+
+  root.TutorLogic = {
+    MARK: MARK, MSG: MSG, PHASES: PHASES, LEVELS: LEVELS, HISTORY: HISTORY, RULES: RULES,
+    clone: clone, splitReply: splitReply, parseTail: parseTail, newCourse: newCourse, openingMessage: openingMessage,
+    normalize: normalize, applyUpdate: applyUpdate, commitTurn: commitTurn, reviewDue: reviewDue, dueList: dueList,
+    overall: overall, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
+    stripThink: stripThink, plainMath: plainMath, needsRepair: needsRepair, buildStateRequest: buildStateRequest, mergeUpdates: mergeUpdates, applyVerdict: applyVerdict, plainCase: plainCase,
+    buildGradeRequest: buildGradeRequest, parseGrade: parseGrade, gradeFirst: gradeFirst, dropPraise: dropPraise, flatten: flatten
+  };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+
+<script>
+(function () {
+  "use strict";
+  var L = window.TutorLogic;
+  var LS_KEY = "socratic-tutor.topics.v1", LS_TIER = "socratic-tutor.tier", LS_CONN = "socratic-tutor.connection";
+  /* Inside Claude the page is handed window.claude. Without it, the page is on its own and uses a model the person connects. */
+  var STANDALONE = !(window.claude && typeof window.claude.use === "function");
+  var PHASE_LABEL = { diagnostic: "Diagnostic", teaching: "Teaching", assessment: "Final assessment", complete: "Complete" };
+  /* Claude only confirms which model answered when the page asks for one by name, so each choice names
+     a model and the tier it belongs to. If that model cannot answer, the call falls back to the tier,
+     and the line under the answer box says which model answered instead. */
+  var TIERS = [
+    { id: "quick", tier: "quick", label: "Quick", model: "claude-haiku-5-5", note: "Replies almost at once. Less thorough." },
+    { id: "default", tier: "default", label: "Careful", model: "claude-sonnet-5-5", note: "Thinks before each reply. Slower, stricter." },
+    { id: "complex", tier: "complex", label: "Deep", model: "claude-opus-5-5", note: "Thinks longer. Slower and more thorough, and heavier on your usage limit." },
+    { id: "fable", tier: "complex", label: "Fable", model: "claude-fable-5-2", note: "The most capable model. Slowest, and heaviest on your usage limit." }
+  ];
+  var MODELS = {}, TIER_OF = {};
+  TIERS.forEach(function (t) { MODELS[t.id] = t.model; TIER_OF[t.id] = t.tier; });
+  var OFF_CODES = { not_granted: 1, sampling_disabled: 1, not_declared: 1, capability_disabled: 1, capability_removed: 1 };
+  var COPY = {
+    cancelled: "Stopped before the tutor answered.",
+    rate_limited: "You have reached a Claude usage limit. Wait a while, then try again.",
+    session_expired: "Your Claude session expired. Sign in again, then try again.",
+    refused: "Claude declined that message. Edit it and send it again.",
+    empty_completion: "The tutor returned nothing. Try again.",
+    no_map: "The tutor did not return a skill map. Try again.",
+    prompt_too_large: "That message is too long. Shorten it and send it again.",
+    off: "Claude is not available to this page here, so the tutor cannot answer.",
+    upstream_error: "The connection to Claude failed. Try again."
+  };
+  /* The same failures, worded for a connected model instead of Claude. */
+  var COPY_EP = {
+    off: "No model is connected. Connect one on the home screen to continue.",
+    rate_limited: "The model service is busy or over its limit. Wait a little, then try again.",
+    upstream_error: "The model service returned an error. Try again.",
+    unreachable: "Nothing answered at the model\u2019s address. Check that it is running, then try again.",
+    bad_key: "The service rejected the API key. Fix it under Change on the home screen.",
+    blocked: "Ollama refused this page. Start the tutor from its launcher, or allow this address in Ollama.",
+    no_model: "The service does not have that model. Fix the model name under Change on the home screen.",
+    prompt_too_large: "The conversation is longer than this model can read at once. Load the model with a larger context length, or start a new topic.",
+    no_map: "The model did not return a skill map. Try again, or connect a stronger model.",
+    bridge_off: "Subscriptions are switched off in the launcher. Stop it, then start it again with: node serve.js --subscriptions",
+    launcher_gone: "The launcher is not running. Start it again, then try again.",
+    cli_missing: "That app is not installed on this computer. Choose another model under Change on the home screen.",
+    cli_auth: "The app is not signed in. Open a terminal, start the app once and sign in, then try again.",
+    cli_limit: "Your subscription has reached its usage limit for now. Try again later, or connect another model.",
+    cli_failed: "The app stopped with an error. Try again.",
+    cli_timeout: "The app took too long to answer. Try again.",
+    cli_busy: "Another reply is still being written. Wait a moment, then try again.",
+    cli_model: "The app does not accept that model name. Fix it under Change on the home screen."
+  };
+  var EXAMPLE = {
+    topic: "SQL window functions", target: 4, phase: "teaching", focus: "s2", turn: 9,
+    subskills: [
+      { id: "s1", name: "PARTITION BY versus GROUP BY", level: 4, recent: ["p", "p"], lastAt: 0 },
+      { id: "s2", name: "ORDER BY inside OVER", level: 3, recent: ["h", "p"], lastAt: 0 },
+      { id: "s3", name: "Ranking: ROW_NUMBER, RANK, DENSE_RANK", level: 3, recent: ["p"], lastAt: 0 },
+      { id: "s4", name: "LAG and LEAD", level: 2, recent: ["f", "p"], lastAt: 0 },
+      { id: "s5", name: "Frames: ROWS versus RANGE", level: 1, recent: ["f"], lastAt: 0 },
+      { id: "s6", name: "Running totals and moving averages", level: 0, recent: [], lastAt: 0 }
+    ]
+  };
+
+  var S = {
+    sample: undefined,      // undefined: still connecting; null: unavailable; function: ready
+    via: null,              // "claude" or "endpoint": which kind of model S.sample reaches
+    launcher: false, subs: null, conn: null, connOpen: false, backupNote: "", detail: "",
+    store: "local", col: null,
+    courses: new Map(), unsynced: new Set(),
+    loading: true, loadError: false,
+    current: null, busy: false, ctl: null,
+    pending: null, error: null, live: "", liveBody: null, flash: null,
+    tier: "default", noDeep: false, answered: null, save: "", mapOpen: true, confirmDelete: false, copyText: null, copied: false
+  };
+
+  function $(s) { return document.querySelector(s); }
+  function h(tag, props) {
+    var e = document.createElement(tag), k, i;
+    if (props) for (k in props) {
+      var v = props[k];
+      if (v == null || v === false) continue;
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = v;
+      else if (k.slice(0, 2) === "on") e.addEventListener(k.slice(2), v);
+      else if (v === true) e.setAttribute(k, "");
+      else e.setAttribute(k, v);
+    }
+    for (i = 2; i < arguments.length; i++) { var c = arguments[i]; if (c != null && c !== false) e.append(c); }
+    return e;
+  }
+  function cur() { return S.current ? S.courses.get(S.current) || null : null; }
+  function narrow() { try { return window.matchMedia("(max-width:820px)").matches; } catch (e) { return false; } }
+  function ready() { return typeof S.sample === "function"; }
+  /* "claude-sonnet-5-5" reads as "Claude Sonnet 5.5". */
+  function modelName(id) {
+    var words = [], nums = [];
+    String(id).slice(0, 60).replace(/^claude-/, "").split("-").forEach(function (p) {
+      if (/^\d{8}$/.test(p)) return;
+      if (/^\d+$/.test(p)) nums.push(p); else if (p) words.push(p.charAt(0).toUpperCase() + p.slice(1));
+    });
+    return "Claude " + words.join(" ") + (nums.length ? " " + nums.join(".") : "");
+  }
+  function modelLine() {
+    var a = S.answered;
+    if (STANDALONE) return S.conn ? "Model: " + modelLabel(S.conn) : "";
+    if (!a) return "Asks for " + modelName(MODELS[S.tier]);
+    // Asked for one model and answered by another: say so, rather than let the choice look honoured.
+    if (a.model) return "Last answer: " + modelName(a.model) + (a.asked && modelName(a.asked) !== modelName(a.model) ? " (" + modelName(a.asked) + " was not available)" : "");
+    return "Last answer: Claude\u2019s " + a.tier + " tier, model not confirmed";
+  }
+
+  /* ---------- Markdown, built as DOM nodes so Claude's text is never markup ---------- */
+  function inline(s, parent) {
+    var re = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g, last = 0, m;
+    while ((m = re.exec(s))) {
+      if (m.index > last) parent.append(s.slice(last, m.index));
+      var tok = m[0];
+      if (tok.charAt(0) === "`") parent.append(h("code", { text: tok.slice(1, -1) }));
+      else parent.append(h("strong", { text: tok.slice(2, -2) }));
+      last = m.index + tok.length;
+    }
+    if (last < s.length) parent.append(s.slice(last));
+  }
+  function blocks(src, out) {
+    var para = [], list = null;
+    function flushP() { if (para.length) { var p = h("p"); inline(para.join("\n"), p); out.append(p); para = []; } }
+    function flushL() { if (list) { out.append(list); list = null; } }
+    src.split("\n").forEach(function (raw) {
+      var line = raw.replace(/\s+$/, ""), m, el;
+      if (!line.trim()) { flushP(); flushL(); return; }
+      if ((m = /^#{1,4}\s+(.*)$/.exec(line))) { flushP(); flushL(); el = h("h4"); inline(m[1], el); out.append(el); return; }
+      if ((m = /^\s*[-*•]\s+(.*)$/.exec(line))) {
+        flushP(); if (!list || list.tagName !== "UL") { flushL(); list = h("ul"); }
+        el = h("li"); inline(m[1], el); list.append(el); return;
+      }
+      if ((m = /^\s*(\d+)[.)]\s+(.*)$/.exec(line))) {
+        flushP(); if (!list || list.tagName !== "OL") { flushL(); list = h("ol", { start: m[1] }); }
+        el = h("li"); inline(m[2], el); list.append(el); return;
+      }
+      if ((m = /^>\s?(.*)$/.exec(line))) { flushP(); flushL(); el = h("blockquote"); inline(m[1], el); out.append(el); return; }
+      flushL(); para.push(line);
+    });
+    flushP(); flushL();
+  }
+  function md(text) {
+    var out = document.createDocumentFragment();
+    String(text).split("```").forEach(function (part, i) {
+      if (i % 2 === 0) { blocks(part, out); return; }
+      var nl = part.indexOf("\n"), first = nl >= 0 ? part.slice(0, nl).trim() : "";
+      var code = nl >= 0 && /^[\w+#.-]{0,20}$/.test(first) ? part.slice(nl + 1) : part;
+      out.append(h("pre", null, h("code", { text: code.replace(/\n$/, "") })));
+    });
+    return out;
+  }
+
+  /* ---------- Storage: the viewer's private space in the artifact database, else this browser ---------- */
+  function localRead() {
+    try { var v = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); return v && typeof v === "object" ? v : {}; }
+    catch (e) { return {}; }
+  }
+  function localPut(data) {
+    try { var all = localRead(); all[data.id] = data; localStorage.setItem(LS_KEY, JSON.stringify(all)); return true; }
+    catch (e) { return false; }
+  }
+  function localDrop(id) {
+    try { var all = localRead(); if (all[id]) { delete all[id]; localStorage.setItem(LS_KEY, JSON.stringify(all)); } } catch (e) {}
+  }
+  function withTimeout(p, ms) {
+    return new Promise(function (res, rej) {
+      var t = setTimeout(function () { rej({ code: "timeout" }); }, ms);
+      Promise.resolve(p).then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); });
+    });
+  }
+  function use(name) {
+    try {
+      if (!window.claude || typeof window.claude.use !== "function") return Promise.resolve(null);
+      return Promise.resolve(window.claude.use(name)).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+
+  function addLocals() {
+    var locals = localRead();
+    Object.keys(locals).forEach(function (id) {
+      var c = L.normalize(locals[id]);
+      if (!c) return;
+      var have = S.courses.get(c.id);
+      if (!have || c.updatedAt > have.updatedAt) S.courses.set(c.id, c);
+      if (S.store === "db") S.unsynced.add(c.id);
+    });
+  }
+
+  function loadTopics() {
+    S.loading = true; S.loadError = false; renderAll();
+    withTimeout(Promise.all([use("db"), use("user")]).then(function (r) {
+      var db = r[0], user = r[1];
+      if (!db || !user) return null;
+      return Promise.resolve(user.id()).then(function (uid) { return uid ? db.collection("data/users/" + uid) : null; });
+    }), 10000).then(function (col) {
+      if (!col) { S.store = "local"; S.col = null; return; }
+      S.store = "db"; S.col = col;
+      return withTimeout(col.get(), 10000).then(function (snap) {
+        snap.docs.forEach(function (d) {
+          if (!d.exists) return;
+          var c = L.normalize(d.data());
+          if (!c) return;
+          var have = S.courses.get(c.id);
+          if (!have || c.updatedAt > have.updatedAt) S.courses.set(c.id, c);
+        });
+      });
+    }).catch(function () {
+      S.loadError = true;
+      if (!S.col) S.store = "local";
+    }).then(function () {
+      addLocals();
+      S.loading = false; renderAll();
+    });
+  }
+
+  function persist(c) {
+    var data = L.serialize(c);
+    if (S.store === "db" && S.col) {
+      return S.col.doc(c.id).set(data).then(
+        function () { localDrop(c.id); S.unsynced.delete(c.id); return "db"; },
+        function (e) { localPut(data); S.unsynced.add(c.id); throw e; }
+      );
+    }
+    return localPut(data) ? Promise.resolve("local") : Promise.reject({ code: "local" });
+  }
+  var chains = new Map();
+  function save(c) {
+    S.save = "saving"; renderSave();
+    var prev = chains.get(c.id) || Promise.resolve();
+    var run = prev.then(function () { return persist(c); }, function () { return persist(c); });
+    chains.set(c.id, run);
+    run.then(
+      function (kind) { if (chains.get(c.id) === run) { S.save = kind; renderSave(); } },
+      function () { if (chains.get(c.id) === run) { S.save = "error"; renderSave(); } }
+    );
+  }
+  function saveUnsynced() {
+    var ids = Array.from(S.unsynced), c = cur();
+    if (c && ids.indexOf(c.id) < 0) ids.push(c.id);
+    ids.forEach(function (id) { var x = S.courses.get(id); if (x && x.log.length) save(x); });
+  }
+  function removeCourse(id) {
+    S.courses.delete(id); S.unsynced.delete(id); localDrop(id);
+    if (S.store === "db" && S.col) S.col.doc(id).delete().catch(function () {});
+  }
+
+  /* ---------- Models outside Claude ----------
+     Opened on its own (not inside Claude), the page talks to a model the person connects: Ollama or
+     LM Studio on this computer, or any service that speaks the OpenAI chat format. When the page is
+     served by its launcher, requests travel through the launcher, so the browser's cross-site rules
+     do not get in the way. */
+  var SERVICES = [
+    { id: "ollama", label: "Ollama (on this computer)", short: "Ollama", kind: "ollama", base: "http://localhost:11434", key: false,
+      hint: "Ollama must be running, with at least one model pulled." },
+    { id: "lmstudio", label: "LM Studio (on this computer)", short: "LM Studio", kind: "openai", base: "http://localhost:1234/v1", key: false,
+      hint: "In LM Studio, start the local server and load a model with a context length of 8192 or more." },
+    { id: "cli-claude", label: "Claude subscription (through Claude Code)", short: "Claude Code", kind: "cli", cli: "claude", base: "", key: false,
+      hint: "Uses the Claude Code app you are signed in to. Find models lists Haiku, Sonnet, Opus and Fable. Each reply counts against your Claude plan." },
+    { id: "cli-codex", label: "ChatGPT subscription (through Codex)", short: "Codex", kind: "cli", cli: "codex", base: "", key: false,
+      hint: "Uses the Codex app you are signed in to, which runs ChatGPT\u2019s models. Each reply counts against your ChatGPT plan." },
+    { id: "cli-agy", label: "Gemini subscription (through Antigravity)", short: "Antigravity", kind: "cli", cli: "agy", base: "", key: false,
+      hint: "Uses the Antigravity app (agy) you are signed in to, which runs Gemini models. Find models lists the ones your plan has. Each reply counts against that plan." },
+    { id: "openrouter", label: "OpenRouter", short: "OpenRouter", kind: "openai", base: "https://openrouter.ai/api/v1", key: true,
+      hint: "Uses your OpenRouter key and credit." },
+    { id: "openai", label: "OpenAI", short: "OpenAI", kind: "openai", base: "https://api.openai.com/v1", key: true,
+      hint: "Uses your OpenAI API key and credit, not a ChatGPT subscription." },
+    { id: "custom", label: "Another service (OpenAI-compatible)", short: "your service", kind: "openai", base: "", key: true,
+      hint: "Any address that answers /chat/completions in the OpenAI format." }
+  ];
+  var CLI_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,79}$/;   // the launcher passes on only names of this shape
+  var CLI_CODES = { bridge_off: 1, cli_missing: 1, cli_auth: 1, cli_limit: 1, cli_failed: 1, cli_timeout: 1, cli_busy: 1, cli_model: 1 };
+  function modelLabel(conn) {
+    var short = service(conn.service).short;
+    return conn.kind === "cli" && !conn.model ? short + "\u2019s default model" : conn.model + " on " + short;
+  }
+  var CTX = 8192;   // context length asked of Ollama: the rules, the state and recent turns do not fit its small default
+  var CONN_COPY = {
+    unreachable: "Nothing answered at that address. Check that the model server is running.",
+    bad_key: "The service rejected the API key.",
+    blocked: "Ollama refused this page. Start the tutor from its launcher, or allow this address in Ollama.",
+    no_model: "That address answered, but not like a model service. Check the address.",
+    rate_limited: "The service is busy or over its limit. Try again in a moment.",
+    upstream_error: "The service returned an error. Check the address, then try again."
+  };
+
+  function service(id) {
+    for (var i = 0; i < SERVICES.length; i++) if (SERVICES[i].id === id) return SERVICES[i];
+    return SERVICES[SERVICES.length - 1];
+  }
+  function cleanBase(b, kind) {
+    b = String(b || "").trim().replace(/\/+$/, "");
+    return kind === "ollama" ? b.replace(/\/(v1|api)$/i, "") : b.replace(/\/chat\/completions$/i, "");
+  }
+  function loadConn() {
+    try {
+      var v = JSON.parse(localStorage.getItem(LS_CONN) || "null");
+      if (!v || typeof v !== "object") return null;
+      var s = service(String(v.service)), base = cleanBase(v.base, s.kind), model = String(v.model || "").trim().slice(0, 200);
+      if (s.kind === "cli") return { service: s.id, kind: "cli", cli: s.cli, base: "", model: CLI_MODEL.test(model) ? model : "", key: "" };
+      if (!/^https?:\/\//i.test(base) || !model) return null;
+      return { service: s.id, kind: s.kind, base: base, model: model, key: s.key ? String(v.key || "") : "" };
+    } catch (e) { return null; }
+  }
+
+  /* One request to the model service: direct, or through the launcher when it is serving this page. */
+  function net(url, init) {
+    if (!S.launcher) return fetch(url, init);
+    var headers = {}, k;
+    for (k in init.headers) headers[k] = init.headers[k];
+    headers["X-Tutor-Target"] = url;
+    return fetch("/__tutor/proxy", { method: init.method, headers: headers, body: init.body, signal: init.signal });
+  }
+  function headersFor(conn, json) {
+    var hd = {};
+    if (json) hd["Content-Type"] = "application/json";
+    if (conn.key) hd.Authorization = "Bearer " + conn.key;
+    return hd;
+  }
+  function netError(e) { return e && e.name === "AbortError" ? { code: "cancelled" } : { code: "unreachable" }; }
+  function fail(conn, res) {
+    var s = res.status, code = "upstream_error";
+    if (s === 502 && res.headers.get("X-Tutor-Error") === "unreachable") code = "unreachable";
+    else if (s === 401 || (s === 403 && conn.kind !== "ollama")) code = "bad_key";
+    else if (s === 403) code = "blocked";
+    else if (s === 404) code = "no_model";
+    else if (s === 429) code = "rate_limited";
+    else if (s === 413) code = "prompt_too_large";
+    return res.text().then(function (t) { return String(t).slice(0, 300); }, function () { return ""; }).then(function (t) {
+      if (s === 400 && /context|too long|too many tokens|maximum .*tokens/i.test(t)) code = "prompt_too_large";
+      throw { code: code, status: s, message: t };
+    });
+  }
+
+  function listModels(conn) {
+    if (conn.kind === "cli") return fetch("/__tutor/cli/models?cli=" + encodeURIComponent(conn.cli)).then(function (res) {
+      if (!res.ok) throw { code: CLI_CODES[res.headers.get("X-Tutor-Error")] ? res.headers.get("X-Tutor-Error") : "upstream_error" };
+      return res.json().then(function (j) { return (j && Array.isArray(j.models) ? j.models : []).map(String).filter(function (n) { return CLI_MODEL.test(n); }).slice(0, 400); });
+    }, function () { throw { code: "launcher_gone" }; });
+    var url = conn.kind === "ollama" ? conn.base + "/api/tags" : conn.base + "/models";
+    return net(url, { method: "GET", headers: headersFor(conn, false) }).then(function (res) {
+      if (!res.ok) return fail(conn, res);
+      return res.json().then(function (j) {
+        var arr = conn.kind === "ollama" ? (j && j.models) : (j && j.data);
+        if (!Array.isArray(arr)) throw { code: "no_model" };
+        return arr.map(function (m) { return String((m && (m.name || m.id)) || ""); }).filter(Boolean).slice(0, 400);
+      }, function () { throw { code: "no_model" }; });
+    }, function (e) { throw netError(e); });
+  }
+
+  /* Reads a streamed answer: Ollama sends one JSON object per line, the OpenAI format sends "data:" lines. */
+  function readStream(res, kind, opts) {
+    var raw = "", cut = false, shown = "", last = 0;
+    function take(obj) {
+      if (!obj || typeof obj !== "object") return;
+      if (kind === "cli") {
+        if (typeof obj.delta === "string") raw += obj.delta;
+        if (obj.error) throw { code: CLI_CODES[obj.error] ? obj.error : "cli_failed", message: String(obj.detail || "").slice(0, 300) };
+        return;
+      }
+      if (obj.error) throw { code: "upstream_error", message: String(obj.error.message || obj.error).slice(0, 300) };
+      if (kind === "ollama") {
+        if (obj.message && typeof obj.message.content === "string") raw += obj.message.content;
+        if (obj.done && obj.done_reason === "length") cut = true;
+      } else {
+        var ch = obj.choices && obj.choices[0], d = ch && (ch.delta || ch.message);
+        if (d && typeof d.content === "string") raw += d.content;
+        if (ch && ch.finish_reason === "length") cut = true;
+      }
+    }
+    function line(s) {
+      s = s.trim();
+      if (!s) return;
+      if (kind === "openai") {
+        if (s.slice(0, 5) !== "data:") return;      // comments and keep-alive lines
+        s = s.slice(5).trim();
+        if (!s || s === "[DONE]") return;
+      }
+      var obj;
+      try { obj = JSON.parse(s); } catch (e) { return; }
+      take(obj);
+    }
+    function show(force) {
+      if (!opts.onText) return;
+      var text = L.stripThink(raw).replace(/\s+$/, ""), now = Date.now();
+      if (!text || text === shown || (!force && now - last < 50)) return;
+      opts.onText({ text: text, delta: text.slice(shown.length) });
+      shown = text; last = now;
+    }
+    function done() {
+      var text = L.stripThink(raw).trim();
+      if (!text) throw { code: "empty_completion" };
+      show(true);
+      return { text: text, truncated: cut };
+    }
+    function broke(e) {
+      if (opts.signal && opts.signal.aborted) throw { code: "cancelled" };
+      if (e && typeof e.code === "string") throw e;      // an AbortError carries a numeric code, which is not one of ours
+      throw { code: "upstream_error" };
+    }
+    var ctype = res.headers.get("content-type") || "";
+    if (!res.body || (kind === "openai" && ctype.indexOf("application/json") >= 0)) {
+      return res.text().then(function (t) { take(JSON.parse(t)); }).then(done, broke);   // not streamed after all
+    }
+    var reader = res.body.getReader(), dec = new TextDecoder(), buf = "";
+    function pump() {
+      return reader.read().then(function (r) {
+        if (r.done) { if (buf) line(buf); return null; }
+        buf += dec.decode(r.value, { stream: true });
+        var parts = buf.split("\n");
+        buf = parts.pop();
+        parts.forEach(line);
+        show(false);
+        return pump();
+      });
+    }
+    return pump().then(done, broke);
+  }
+
+  /* The same shape as Claude's sample(): resolves {text, truncated}, rejects {code}. */
+  /* A subscription: the launcher starts the app the learner is signed in to and sends back what it writes. */
+  function cliSample(conn, messages, opts) {
+    return fetch("/__tutor/cli", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cli: conn.cli, model: conn.model, prompt: L.flatten(messages) }), signal: opts.signal }).then(function (res) {
+      if (res.ok) return readStream(res, "cli", opts);
+      var code = res.headers.get("X-Tutor-Error");
+      throw { code: CLI_CODES[code] ? code : res.status === 413 ? "prompt_too_large" : res.status === 404 ? "bridge_off" : "cli_failed" };
+    }, function (e) { throw e && e.name === "AbortError" ? { code: "cancelled" } : { code: "launcher_gone" }; });
+  }
+  function endpointSample(input, opts) {
+    opts = opts || {};
+    var conn = S.conn, messages = typeof input === "string" ? [{ role: "user", content: input }] : input;
+    if (!conn) return Promise.reject({ code: "unreachable" });
+    if (conn.kind === "cli") return cliSample(conn, messages, opts);
+    function run(format) {
+      var url, body;
+      if (conn.kind === "ollama") {
+        url = conn.base + "/api/chat";
+        body = { model: conn.model, messages: messages, stream: true, options: { num_ctx: CTX, temperature: opts.temperature != null ? opts.temperature : 0.4, num_predict: opts.max || 1500 } };   // num_predict stops a model that never ends its answer
+        if (format) body.format = "json";
+      } else {
+        url = conn.base + "/chat/completions";
+        body = { model: conn.model, messages: messages, stream: true };
+        if (format) body.response_format = { type: "json_object" };
+      }
+      return net(url, { method: "POST", headers: headersFor(conn, true), body: JSON.stringify(body), signal: opts.signal }).then(function (res) {
+        if (res.status === 400 && format) return run(false);   // some servers refuse JSON mode: ask in plain text instead
+        if (!res.ok) return fail(conn, res);
+        return readStream(res, conn.kind, opts);
+      }, function (e) { throw netError(e); });
+    }
+    return run(!!opts.json);
+  }
+
+  /* The connection form. Its fields are fixed markup, so typing survives a re-render. */
+  function setConnStatus(text, tone) {
+    var st = $("#conn-status");
+    st.textContent = text; st.className = "conn-status" + (tone ? " " + tone : "");
+  }
+  function connBusy(on) { $("#conn-find").disabled = on; $("#conn-save").disabled = on; }
+  function connCopy(e) {
+    var text = CONN_COPY[e && e.code] || (CLI_CODES[e && e.code] || (e && e.code) === "launcher_gone" ? COPY_EP[e.code] : "") || CONN_COPY.upstream_error;
+    if (e && e.code === "unreachable" && !S.launcher) text += " If it is running, it may be refusing this page: start the tutor from its launcher instead.";
+    return text;
+  }
+  function showFound(names) {
+    var dl = $("#conn-models"), box = $("#conn-found"), input = $("#conn-model");
+    dl.replaceChildren.apply(dl, names.map(function (n) { return h("option", { value: n }); }));
+    box.replaceChildren.apply(box, names.slice(0, 12).map(function (n) {
+      return h("button", { class: "pick", type: "button", text: n, onclick: function () { input.value = n; input.focus(); } });
+    }));
+  }
+  function syncConnForm() {
+    var s = service($("#conn-service").value);
+    $("#conn-key-field").hidden = !s.key;
+    $("#conn-key-opt").textContent = s.id === "custom" ? "(if the service needs one)" : "";
+    var cli = s.kind === "cli";
+    $("#conn-base-field").hidden = cli;
+    $("#conn-model-opt").textContent = cli ? "(optional)" : "";
+    $("#conn-model").placeholder = cli ? "Empty: the app\u2019s own default" : "Model name";
+    // A page opened as a file calls itself "null", and Ollama and LM Studio turn that away unless they were set up to allow it.
+    var asFile = location.protocol === "file:" && (s.id === "ollama" || s.id === "lmstudio");
+    $("#conn-hint").textContent = s.hint + (cli && subsProblem(s) ? " " + subsProblem(s) : "") +
+      (asFile ? " This page was opened as a file, which a model server on this computer normally refuses. Start the tutor with its launcher instead: node serve.js" : "");
+  }
+  function fillConnForm() {
+    var sel = $("#conn-service");
+    if (!sel.options.length) SERVICES.forEach(function (s) { sel.append(h("option", { value: s.id, text: s.label })); });
+    var c = S.conn || { service: "ollama", base: service("ollama").base, model: "", key: "" };
+    sel.value = c.service; $("#conn-base").value = c.base; $("#conn-model").value = c.model; $("#conn-key").value = c.key || "";
+    showFound([]); syncConnForm();
+  }
+  /* Why a subscription cannot be used right now, or "" when it can. */
+  function subsProblem(s) {
+    if (!S.launcher) return "Subscriptions work only when the tutor is started from its launcher, with: node serve.js --subscriptions";
+    if (!S.subs) return "Subscriptions are switched off. Stop the launcher, then start it again with: node serve.js --subscriptions";
+    if (!S.subs[s.cli]) return s.short + " was not found on this computer.";
+    return "";
+  }
+  function readConnForm() {
+    var s = service($("#conn-service").value);
+    if (s.kind === "cli") return { service: s.id, kind: "cli", cli: s.cli, base: "", model: $("#conn-model").value.trim().slice(0, 80), key: "" };
+    return { service: s.id, kind: s.kind, base: cleanBase($("#conn-base").value, s.kind), model: $("#conn-model").value.trim().slice(0, 200), key: s.key ? $("#conn-key").value.trim() : "" };
+  }
+  var NO_MODELS = "Ollama is running but has no models yet. Add one from a terminal with “ollama pull” and a model name, then look again.";
+  function checkForm(conn) {
+    var s = service(conn.service);
+    if (s.kind === "cli") return subsProblem(s) || (conn.model && !CLI_MODEL.test(conn.model) ? "That model name has characters the app would not accept." : "");
+    if (!/^https?:\/\//i.test(conn.base)) return "Enter the address, starting with http:// or https://.";
+    if (s.key && s.id !== "custom" && !conn.key) return "Enter your API key for " + s.short + ".";
+    return "";
+  }
+  function findModels() {
+    var conn = readConnForm(), bad = checkForm(conn);
+    if (bad) { setConnStatus(bad, "bad"); return Promise.resolve(null); }
+    connBusy(true); setConnStatus("Looking for models…", "");
+    function moved() { return $("#conn-service").value !== conn.service; }   // another service was picked while this one was answering
+    return listModels(conn).then(function (names) {
+      if (moved()) return null;
+      showFound(names);
+      if (conn.kind === "cli") { setConnStatus(names.length ? "Pick a model, or leave it empty to use the app’s own default." : "Leave the model empty to use the app’s own default, or type a model name it accepts.", "good"); return names; }
+      if (!names.length) setConnStatus(conn.kind === "ollama" ? NO_MODELS : "That service answered but listed no models. Type the model’s name if you know it.", "bad");
+      else {
+        if (names.length === 1 && !$("#conn-model").value.trim()) $("#conn-model").value = names[0];
+        setConnStatus(names.length === 1 ? "Found 1 model: " + names[0] + "." : "Found " + names.length + " models. Pick one, then connect.", "good");
+      }
+      return names;
+    }, function (e) { if (!moved()) setConnStatus(connCopy(e), "bad"); return null; }).then(function (v) { connBusy(false); return v; });
+  }
+  function connect() {
+    var conn = readConnForm(), bad = checkForm(conn);
+    if (bad) return setConnStatus(bad, "bad");
+    if (conn.kind === "cli") {            // nothing to check without spending a reply: the first question is the test
+      S.conn = conn; S.via = "endpoint"; S.sample = endpointSample; S.connOpen = false; S.error = null;
+      try { localStorage.setItem(LS_CONN, JSON.stringify(conn)); } catch (e) {}
+      setConnStatus("", "");
+      return renderAll();
+    }
+    if (!conn.model) {
+      findModels().then(function (names) { if (names && names.length === 1) connect(); });
+      return;
+    }
+    connBusy(true); setConnStatus("Checking the connection…", "");
+    listModels(conn).then(function (names) {
+      if (conn.kind !== "ollama" || names.indexOf(conn.model) >= 0) return true;
+      if (!names.length) { setConnStatus(NO_MODELS, "bad"); return false; }
+      var tagged = names.filter(function (n) { return n.indexOf(conn.model + ":") === 0; });
+      if (tagged.length) { conn.model = tagged[0]; return true; }      // "llama3" typed, "llama3:8b" installed
+      showFound(names);
+      setConnStatus("Ollama has no model called " + conn.model + ". Pick one it has.", "bad");
+      return false;
+    }, function (e) {
+      if (e && e.code === "no_model" && conn.kind !== "ollama") return true;   // no model list there: the first question is the test
+      setConnStatus(connCopy(e), "bad");
+      return false;
+    }).then(function (ok) {
+      connBusy(false);
+      if (!ok) return;
+      S.conn = conn; S.via = "endpoint"; S.sample = endpointSample; S.connOpen = false; S.error = null;
+      try { localStorage.setItem(LS_CONN, JSON.stringify(conn)); } catch (e) {}
+      setConnStatus("", "");
+      renderAll();
+    });
+  }
+  function openConn() { S.connOpen = true; fillConnForm(); setConnStatus("", ""); renderAll(); $("#conn-service").focus(); }
+  function renderConn() {
+    if (!STANDALONE) return;
+    var open = S.connOpen && S.sample !== undefined, line = $("#conn-line");
+    $("#connect").hidden = !open;
+    $("#conn-cancel").hidden = !S.conn;
+    line.hidden = open || !S.conn;
+    if (!line.hidden) line.replaceChildren(
+      h("span", { text: "Tutor model: " + modelLabel(S.conn) }),
+      h("button", { class: "link", type: "button", text: "Change", onclick: openConn }));
+  }
+  function startStandalone() {
+    var web = location.protocol === "http:" || location.protocol === "https:";
+    var info = web ? withTimeout(fetch("/__tutor/info").then(function (r) { return r.ok ? r.json() : null; }), 1500).catch(function () { return null; }) : Promise.resolve(null);
+    info.then(function (j) {
+      S.launcher = !!(j && j.launcher === true);
+      S.subs = j && j.subscriptions && typeof j.subscriptions === "object" ? j.subscriptions : null;
+      S.conn = loadConn();
+      if (S.conn) { S.sample = endpointSample; S.via = "endpoint"; }
+      else { S.sample = null; S.connOpen = true; }
+      fillConnForm(); renderAll();
+    });
+  }
+
+  /* Outside Claude, topics live in this browser. A file export keeps a copy and moves them between browsers. */
+  function renderBackup() {
+    var box = $("#backup");
+    if (!STANDALONE || S.loading) { box.replaceChildren(); return; }
+    var any = false;
+    S.courses.forEach(function (c) { if (c.log.length) any = true; });
+    box.replaceChildren(
+      h("span", { text: S.backupNote || "Topics are kept in this browser. Export them to keep a copy or to move them." }),
+      h("button", { class: "btn small ghost", type: "button", text: "Export topics", disabled: !any, onclick: exportTopics }),
+      h("button", { class: "btn small ghost", type: "button", text: "Import topics", onclick: function () { $("#import-file").click(); } }));
+  }
+  function exportTopics() {
+    var topics = [];
+    S.courses.forEach(function (c) { if (c.log.length) topics.push(L.serialize(c)); });
+    var blob = new Blob([JSON.stringify({ app: "socratic-tutor", v: 1, exportedAt: new Date().toISOString(), topics: topics }, null, 1)], { type: "application/json" });
+    var url = URL.createObjectURL(blob), a = h("a", { href: url, download: "socratic-tutor-topics-" + new Date().toISOString().slice(0, 10) + ".json" });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    S.backupNote = "Exported " + topics.length + (topics.length === 1 ? " topic." : " topics."); renderBackup();
+  }
+  function importTopics(file) {
+    file.text().then(function (t) {
+      var j = JSON.parse(t), list = Array.isArray(j) ? j : (j && Array.isArray(j.topics) ? j.topics : null), n = 0;
+      if (!list) throw new Error("not an export");
+      list.slice(0, 200).forEach(function (raw) {
+        var c = L.normalize(raw);
+        if (!c || !c.log.length) return;
+        var have = S.courses.get(c.id);
+        if (have && have.updatedAt >= c.updatedAt) return;
+        S.courses.set(c.id, c); save(c); n++;
+      });
+      S.backupNote = n ? "Imported " + n + (n === 1 ? " topic." : " topics.") : "Nothing new in that file.";
+    }).catch(function () { S.backupNote = "That file is not a topics export."; }).then(renderAll);
+  }
+
+  /* ---------- Rendering ---------- */
+  function renderSave() {
+    var box = $("#save"), kids = [], bad = false;
+    if (S.save === "saving") kids.push("Saving…");
+    else if (S.save === "error" || (S.store === "db" && S.unsynced.size && !S.busy)) {
+      bad = true;
+      kids.push(S.store === "db" ? "Not saved to your account yet" : "Not saved: this browser blocked storage");
+      kids.push(h("button", { class: "link", type: "button", text: "Save now", onclick: saveUnsynced }));
+    }
+    else if (S.loading) kids.push("");
+    else if (S.store === "db") kids.push("Saved to your Claude account");
+    else kids.push("Saved in this browser only");
+    box.className = "save" + (bad ? " bad" : "");
+    box.replaceChildren.apply(box, kids);
+  }
+
+  function track(pct) {
+    var bar = h("span");
+    bar.style.width = pct + "%";
+    return h("div", { class: "track" }, bar);
+  }
+  function ago(ts, now) {
+    if (!ts) return "";
+    var d = Math.floor((now - ts) / 864e5);
+    if (d < 1) return "active today";
+    if (d === 1) return "active yesterday";
+    return "active " + d + " days ago";
+  }
+
+  function mapRows(c, now, flash) {
+    var ul = h("ul", { class: "rows" });
+    c.subskills.forEach(function (s) {
+      var segs = h("span", { class: "segs", role: "img", "aria-label": "Level " + s.level + " of 5: " + L.LEVELS[s.level] });
+      for (var i = 1; i <= 5; i++) segs.append(h("span", { class: "seg" + (i <= s.level ? " on" : "") + (i === c.target ? " tgt" : "") }));
+      var sub = h("div", { class: "sub" }, h("span", { text: L.LEVELS[s.level] }));
+      if (c.focus === s.id) sub.append(h("span", { class: "chip focus", text: "current focus" }));
+      if (L.reviewDue(s, now)) sub.append(h("span", { class: "chip due", text: "review due" }));
+      var fl = flash && flash[s.id];
+      if (fl) sub.append(h("span", { class: "chip " + (fl.to > fl.from ? "up" : "down"), text: (fl.to > fl.from ? "▲ " : "▼ ") + fl.from + " to " + fl.to }));
+      if (s.recent && s.recent.length) {
+        var marks = h("span", { class: "marks", role: "img", "aria-label": "Recent answers: " + s.recent.map(function (r) { return r === "p" ? "correct" : r === "h" ? "partly correct" : "wrong"; }).join(", ") });
+        s.recent.forEach(function (r) { marks.append(h("span", { class: r, text: r === "p" ? "✓" : r === "h" ? "~" : "✗" })); });
+        sub.append(marks);
+      }
+      ul.append(h("li", { class: "row" + (c.focus === s.id ? " focus" : "") },
+        h("span", { class: "name", text: s.name }),
+        h("span", { class: "meter" }, segs, h("span", { class: "lv", text: s.level + "/5" })),
+        sub));
+    });
+    return ul;
+  }
+  function totalBar(c) {
+    var pct = L.overall(c);
+    return h("div", { class: "total" }, track(pct), h("b", { text: pct + "%" }));
+  }
+
+  /* Reviews due across every started topic: the count on the shelf and on the app's Dock tile. */
+  function dueCount(now) {
+    var n = 0;
+    S.courses.forEach(function (c) { if (c.log.length) n += L.dueList(c, now).length; });
+    return n;
+  }
+
+  function renderHome() {
+    var now = Date.now(), note = $("#home-notice"), kids = [];
+    if (S.sample === null && !STANDALONE) kids.push(h("div", { class: "notice info" }, h("span", { text: "The tutor asks its questions through Claude. Open this page in Claude to start or continue a topic." })));
+    if (S.loadError) kids.push(h("div", { class: "notice" },
+      h("span", { text: "Your saved topics could not be reached. Topics you start now are kept in this browser." }),
+      h("button", { class: "btn small ghost", type: "button", text: "Try again", onclick: loadTopics })));
+    note.replaceChildren.apply(note, kids);
+    renderConn(); renderBackup();
+
+    var start = $("#start");
+    start.disabled = !ready() || S.busy;
+    start.textContent = S.sample === undefined ? (STANDALONE ? "Connecting…" : "Connecting to Claude…") : (STANDALONE && !ready() ? "Connect a model to start" : "Start with a diagnostic");
+
+    var list = Array.from(S.courses.values()).filter(function (c) { return c.log.length; }).sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+    var box = $("#topics"), sub = $("#shelf-sub");
+    if (S.loading) { sub.textContent = "Loading your topics…"; box.replaceChildren(); return; }
+    if (!list.length) {
+      sub.textContent = "";
+      box.replaceChildren(
+        h("p", { class: "empty", text: "No topics yet. Each one you start keeps its skill map and conversation here, so you can come back to it." }),
+        h("figure", { class: "sample-map" },
+          h("figcaption", null, h("span", { class: "tag", text: "Example" }), h("span", { text: "A skill map part-way through " + EXAMPLE.topic })),
+          totalBar(EXAMPLE), mapRows(EXAMPLE, 0, null)));
+      return;
+    }
+    var dueTotal = dueCount(now);
+    sub.textContent = list.length + (list.length === 1 ? " topic" : " topics") + (dueTotal ? ", " + dueTotal + (dueTotal === 1 ? " review due" : " reviews due") : "");
+    var ul = h("ul", { class: "topics" });
+    list.forEach(function (c) {
+      var due = L.dueList(c, now).length, pct = L.overall(c);
+      var meta = h("span", { class: "t-meta" }, h("span", { class: "pill" + (c.phase === "complete" ? " done" : ""), text: PHASE_LABEL[c.phase] }));
+      if (due) meta.append(h("span", { class: "chip due", text: due + (due === 1 ? " review due" : " reviews due") }));
+      meta.append(h("span", { text: c.subskills.length + " subskills" }), h("span", { text: ago(c.updatedAt, now) }));
+      ul.append(h("li", null, h("button", { class: "topic", type: "button", onclick: function () { openCourse(c.id); } },
+        h("span", { class: "t-name", text: c.topic }), h("span", { class: "t-pct", text: pct + "%" }),
+        meta, h("span", { class: "t-bar" }, track(pct)))));
+    });
+    box.replaceChildren(ul);
+  }
+
+  function renderMap() {
+    var c = cur(), now = Date.now(), head = $("#map-head"), body = $("#map-body");
+    if (!c) return;
+    $("#map").className = "map" + (S.mapOpen ? "" : " shut");
+    var meta = h("div", { class: "map-meta" },
+      h("span", { class: "pill" + (c.phase === "complete" ? " done" : ""), text: PHASE_LABEL[c.phase] }),
+      h("span", { text: "Aiming for level " + c.target }));
+    head.replaceChildren(
+      h("div", { class: "map-top" },
+        h("button", { class: "link", type: "button", text: "← All topics", onclick: goHome }),
+        h("button", { class: "link map-toggle", type: "button", "aria-expanded": S.mapOpen ? "true" : "false", text: S.mapOpen ? "Hide skill map" : "Show skill map", onclick: function () { S.mapOpen = !S.mapOpen; renderMap(); } })),
+      h("h2", { text: c.topic }), meta, totalBar(c));
+
+    var kids = [];
+    if (!c.subskills.length) kids.push(h("p", { class: "waiting", text: "The tutor is breaking this topic into subskills. The map appears with its first question." }));
+    else {
+      kids.push(mapRows(c, now, S.flash));
+      var legend = h("p", { class: "legend" });
+      L.LEVELS.forEach(function (name, i) { legend.append(h("b", { text: String(i) }), " " + name + (i < 5 ? " · " : "")); });
+      kids.push(legend);
+    }
+    if (c.notes.length) {
+      var ul = h("ul");
+      c.notes.forEach(function (n) { ul.append(h("li", { text: n })); });
+      kids.push(h("div", { class: "notes" }, h("h3", { text: "Weak spots the tutor is tracking" }), ul));
+    }
+    if (c.log.length) {
+      var tools = h("div", { class: "tools" }, h("h3", { text: "This topic" }));
+      var row = h("div", { class: "tools-row" },
+        h("button", { class: "btn small ghost", type: "button", text: S.copied ? "Copied" : "Copy progress", onclick: copyState }));
+      if (S.confirmDelete) row.append(
+        h("button", { class: "btn small danger", type: "button", text: "Delete for good", onclick: function () { var id = c.id; goHome(); removeCourse(id); renderAll(); } }),
+        h("button", { class: "link", type: "button", text: "Keep it", onclick: function () { S.confirmDelete = false; renderMap(); } }));
+      else row.append(h("button", { class: "link", type: "button", text: "Delete topic", onclick: function () { S.confirmDelete = true; renderMap(); } }));
+      tools.append(row, h("small", { text: "Copy progress gives a block you can paste into Claude Code or a chat that has the socratic-tutor skill, to carry on there." }));
+      if (S.copyText) tools.append(h("textarea", { readonly: true, "aria-label": "Progress block to copy", id: "copybox", text: S.copyText }));
+      kids.push(tools);
+    }
+    body.replaceChildren.apply(body, kids);
+  }
+
+  function thinking() {
+    var dots = h("span", { class: "thinking" }, "Thinking", h("i"), h("i"), h("i"));
+    var waited = S.sentAt ? Date.now() - S.sentAt : 0;
+    if (S.via !== "endpoint" || waited < 20000) return dots;
+    if (S.conn && S.conn.kind === "cli") return h("span", {}, dots, h("span", { class: "waitnote", text: waited < 90000
+      ? "Still writing. A subscription app can take a while on a long answer."
+      : "Still nothing. Press Stop and try again. If it keeps happening, open the app in a terminal and check that it is signed in." }));
+    // A model on this computer has to load before its first answer. A server that has hung never answers at all.
+    return h("span", {}, dots, h("span", { class: "waitnote", text: waited < 90000
+      ? "The first reply can take a minute while the model loads."
+      : "Still nothing. If the model server has hung, press Stop, restart it, and try again." }));
+  }
+  function msg(kind, text) {
+    var body = h("div", { class: "body" });
+    if (kind === "tutor") body.append(md(text)); else body.textContent = text;
+    return { el: h("div", { class: "msg " + kind }, h("span", { class: "who", text: kind === "tutor" ? "Tutor" : "You" }), body), body: body };
+  }
+  function errorRow(c) {
+    var off = OFF_CODES[S.error] || !ready();
+    var copy = STANDALONE ? (COPY_EP[S.error] || COPY[S.error] || COPY_EP.upstream_error) : (COPY[S.error] || COPY.upstream_error);
+    if (S.error === "cli_failed" && S.detail) copy += " It said: \u201C" + S.detail + "\u201D";
+    var row = h("div", { class: "notice bad" }, h("span", { text: off && S.error !== "cancelled" ? (STANDALONE ? COPY_EP.off : COPY.off) : copy }));
+    if (ready()) row.append(h("button", { class: "btn small", type: "button", text: "Try again", onclick: function () { var t = S.pending; S.pending = null; S.error = null; send(t); } }));
+    if (c.log.length) row.append(h("button", { class: "btn small ghost", type: "button", text: "Edit my answer", onclick: function () {
+      var box = $("#answer"); box.value = S.pending || ""; S.pending = null; S.error = null; renderCourse(); grow(); box.focus();
+    } }));
+    return row;
+  }
+  function renderThread(stick) {
+    var c = cur(), box = $("#thread-in"), th = $("#thread");
+    if (!c) return;
+    var near = th.scrollHeight - th.scrollTop - th.clientHeight < 90, kids = [];
+    S.liveBody = null;
+    c.log.forEach(function (t) { kids.push(msg(t.r === "a" ? "tutor" : "you", t.t).el); });
+    if (S.pending != null) {
+      kids.push(msg("you", S.pending).el);
+      if (S.busy) {
+        var live = msg("tutor", "");
+        live.el.setAttribute("aria-busy", "true");
+        S.liveBody = live.body; paintLive(true);
+        kids.push(live.el);
+      } else if (S.error) kids.push(errorRow(c));
+    } else if (c.phase === "complete") {
+      kids.push(h("div", { class: "donecard" }, h("b", { text: "Topic complete" }),
+        h("span", { text: "Every subskill reached level " + c.target + " and you passed the final assessment. Reviews will still come due, so check back." })));
+    }
+    box.replaceChildren.apply(box, kids);
+    if (stick || near) th.scrollTop = th.scrollHeight;
+  }
+  function paintLive(quiet) {
+    if (!S.liveBody) return;
+    var th = $("#thread"), near = th.scrollHeight - th.scrollTop - th.clientHeight < 90;
+    if (S.live) S.liveBody.replaceChildren(md(S.live)); else S.liveBody.replaceChildren(thinking());
+    if (!quiet && near) th.scrollTop = th.scrollHeight;
+  }
+
+  function renderComposer() {
+    var c = cur(), now = Date.now();
+    if (!c) return;
+    var blocked = S.busy || !ready() || S.pending != null;
+    $("#answer").disabled = blocked;
+    $("#answer").placeholder = S.sample === undefined ? (STANDALONE ? "Connecting…" : "Connecting to Claude…") : "Type your answer";
+    $(".tiers").classList.toggle("fixed", STANDALONE);
+    $("#send").hidden = S.busy; $("#send").disabled = blocked;
+    $("#stop").hidden = !S.busy;
+
+    var quick = $("#quick"), chips = [];
+    ["I don't know", "Just tell me", "Easier", "Harder"].forEach(function (label) {
+      chips.push(h("button", { class: "pick", type: "button", text: label, disabled: blocked || !c.log.length, onclick: function () { send(label); } }));
+    });
+    quick.replaceChildren.apply(quick, chips);
+
+    var note = $("#talk-notice"), kids = [], due = L.dueList(c, now);
+    if (S.sample === null) kids.push(h("div", { class: "notice info" }, h("span", { text: STANDALONE
+      ? "Connect a model on the home screen to continue. Your map and conversation are still here to read."
+      : "The tutor asks its questions through Claude. Open this page in Claude to continue. Your map and conversation are still here to read." })));
+    else if (due.length && !blocked && c.phase !== "diagnostic") kids.push(h("div", { class: "notice" },
+      h("span", { text: (due.length === 1 ? "1 subskill is" : due.length + " subskills are") + " due for review: " + due.map(function (s) { return s.name; }).join(", ") + "." }),
+      h("button", { class: "btn small", type: "button", text: "Start review", onclick: function () { send("I'm back. Review what is due before we continue."); } })));
+    note.replaceChildren.apply(note, kids);
+
+    TIERS.forEach(function (t) { var b = $("#tier-" + t.id); if (b) b.setAttribute("aria-pressed", S.tier === t.id ? "true" : "false"); });
+    $("#model").textContent = modelLine();
+  }
+
+  function renderCourse(stick) { renderMap(); renderThread(stick !== false); renderComposer(); }
+  function renderAll() {
+    $("#home").hidden = !!S.current;
+    $("#course").hidden = !S.current;
+    renderSave();
+    if (S.current) renderCourse(); else renderHome();
+    renderBadge();
+  }
+
+  /* ---------- Actions ---------- */
+  function openCourse(id) {
+    S.current = id; S.pending = null; S.error = null; S.flash = null; S.answered = null;
+    S.confirmDelete = false; S.copyText = null; S.copied = false; S.mapOpen = !narrow();
+    renderAll();
+  }
+  function goHome() {
+    if (S.ctl) S.ctl.abort();
+    var c = cur();
+    if (c && !c.log.length) S.courses.delete(c.id);
+    S.current = null; S.pending = null; S.error = null; S.flash = null;
+    renderAll();
+  }
+
+  function send(text) {
+    var c = cur();
+    text = String(text || "").trim();
+    if (!c || !text || S.busy || !ready()) return;
+    var id = c.id, ctl = new AbortController(), asked = S.tier;
+    S.pending = text; S.error = null; S.flash = null; S.busy = true; S.live = ""; S.ctl = ctl; S.copied = false; S.sentAt = Date.now();
+    renderCourse(true); renderSave();
+    var ask = S.sample, outside = S.via === "endpoint";
+    // A subscription app runs a frontier model: it gets Claude's own protocol, one request a turn. Other connected models get the stricter one.
+    var strict = outside && !(S.conn && S.conn.kind === "cli");
+    var tick = outside ? setInterval(function () { if (S.ctl === ctl && S.current === id && !S.live) paintLive(true); }, 5000) : null;
+    var given = null;   // the grade a connected model gave the answer before replying
+    var opts = { cache: false, signal: ctl.signal,
+      onText: function (u) {
+        if (S.ctl !== ctl || S.current !== id) return;
+        var live = L.splitReply(u.text);
+        S.live = strict ? L.dropPraise(live.say, given || live.verdict, true) : live.say; paintLive();
+      } };
+    if (!outside) { opts.modelTier = TIER_OF[asked]; opts.model = MODELS[asked]; }
+    // A connected model grades the answer first, in a short request of its own; the reply is then written to that grade.
+    var grade = !strict || !c.subskills.length ? Promise.resolve(null)
+      : !L.gradeFirst(c, text) ? Promise.resolve(L.plainCase(text))
+      : ask(L.buildGradeRequest(c, text), { signal: ctl.signal, json: true, temperature: 0, max: 150 }).then(
+          function (r) { return L.parseGrade(r && r.text); },
+          function (e) { if (ctl.signal.aborted) throw e; return null; });   // no grade: the reply carries its own verdict
+    grade.then(function (g) {
+      given = g;
+      return ask(L.buildInput(c, text, Date.now(), { verdict: strict, graded: g }), opts);
+    }).then(function (res) {
+      var parts = L.splitReply(res && res.text);
+      if (!parts.say) throw { code: "empty_completion" };
+      if (given) parts.verdict = given;
+      if (strict) parts.say = L.dropPraise(parts.say, parts.verdict);
+      var update = L.parseTail(parts.tail);
+      // A reply that carries a verdict can be recorded as it stands, even if its state block is missing.
+      var graded = strict && parts.verdict && c.subskills.length > 0;
+      if (graded || !L.needsRepair(c, update)) return { res: res, say: parts.say, update: L.applyVerdict(c, update, parts.verdict, text) };
+      // The reply came without a usable state block (weaker models do this): ask once more, for the record alone.
+      if (S.ctl === ctl && S.current === id) { S.live = parts.say; paintLive(); }
+      var again = outside ? { signal: ctl.signal, json: true } : { cache: false, signal: ctl.signal, modelTier: "quick", model: MODELS.quick };
+      return ask(L.buildStateRequest(c, text, parts.say, Date.now(), parts.verdict), again).then(
+        function (r2) { return { res: res, say: parts.say, update: L.applyVerdict(c, L.mergeUpdates(update, L.parseTail(r2 && r2.text)), parts.verdict, text) }; },
+        function () { return { res: res, say: parts.say, update: L.applyVerdict(c, update, parts.verdict, text) }; });
+    }).then(function (got) {
+      var res = got.res;
+      var out = L.commitTurn(c, text, got.say, got.update, Date.now());
+      if (!out.course.subskills.length) throw { code: "no_map" };
+      S.courses.set(id, out.course);
+      if (S.current === id) {
+        S.pending = null; S.flash = out.changes;
+        var tier = res.modelTierApplied;
+        if (!outside) S.answered = { model: typeof res.modelApplied === "string" ? res.modelApplied : "", asked: MODELS[asked], tier: tier === "quick" || tier === "complex" || tier === "default" ? tier : TIER_OF[asked] };
+      }
+      save(out.course);
+    }).catch(function (e) {
+      var code = e && e.code ? e.code : "upstream_error";
+      if (OFF_CODES[code]) S.sample = null;
+      if (S.current === id) { S.error = code; S.detail = e && typeof e.message === "string" ? e.message.slice(0, 200) : ""; }
+    }).then(function () {
+      if (tick) clearInterval(tick);
+      if (S.ctl === ctl) { S.busy = false; S.ctl = null; S.live = ""; }
+      renderAll();
+      if (S.current === id && !S.error) { var box = $("#answer"); if (!box.disabled && !narrow()) box.focus(); }
+    });
+  }
+
+  function submitAnswer() {
+    var box = $("#answer"), text = box.value.trim();
+    if (!text || S.busy || !ready() || S.pending != null) return;
+    box.value = ""; grow();
+    send(text);
+  }
+  function grow() {
+    var box = $("#answer");
+    box.style.height = "auto";
+    box.style.height = Math.min(200, box.scrollHeight + 2) + "px";
+  }
+
+  function copyState() {
+    var c = cur();
+    if (!c) return;
+    var text = L.exportState(c);
+    function fallback() { S.copyText = text; S.copied = false; renderMap(); var b = $("#copybox"); if (b) { b.focus(); b.select(); } }
+    try {
+      navigator.clipboard.writeText(text).then(function () { S.copied = true; S.copyText = null; renderMap(); }, fallback);
+    } catch (e) { fallback(); }
+  }
+
+  function setTier(t) {
+    if (!MODELS[t] || (TIER_OF[t] === "complex" && S.noDeep)) return;
+    S.tier = t; S.answered = null;
+    try { localStorage.setItem(LS_TIER, t); } catch (e) {}
+    renderComposer();
+    setMenu();
+  }
+  /* Where this view says it cannot run the most capable tier, take Deep and Fable away rather than offer a setting that would not be honoured. */
+  function dropDeep() {
+    S.noDeep = true;
+    TIERS.forEach(function (t) { var b = t.tier === "complex" && $("#tier-" + t.id); if (b) b.remove(); });
+    if (TIER_OF[S.tier] === "complex") { S.tier = "default"; S.answered = null; }
+    renderComposer();
+    setMenu();
+  }
+
+  /* ---------- Desktop app ----------
+     Installed from the Claude desktop app, the page gets its own window. There it draws its icon,
+     sizes the window, adds a Topic menu and shows reviews due on the Dock tile. None of these calls
+     needs a permission. Everywhere else the most it does is offer an install button. */
+  var D = { api: null, inApp: false, offer: "", badge: null };
+  var WIN = { width: 1120, height: 780, minWidth: 560, minHeight: 480 };
+  function noop() {}
+  function quiet(fn) {
+    try { return Promise.resolve(fn()).catch(noop); } catch (e) { return Promise.resolve(); }
+  }
+
+  /* A blue exam book with a "?" on its label and a level meter underneath, drawn at 512 px. */
+  function drawIcon() {
+    var cv = document.createElement("canvas");
+    cv.width = cv.height = 512;
+    var g = cv.getContext("2d");
+    if (!g) return null;
+    g.scale(2, 2);
+    function box(x, y, w, hh, r) {
+      g.beginPath();
+      g.moveTo(x + r, y);
+      g.arcTo(x + w, y, x + w, y + hh, r); g.arcTo(x + w, y + hh, x, y + hh, r);
+      g.arcTo(x, y + hh, x, y, r); g.arcTo(x, y, x + w, y, r);
+      g.closePath();
+    }
+    var cover = g.createLinearGradient(0, 22, 0, 234);
+    cover.addColorStop(0, "#3565f0"); cover.addColorStop(1, "#1a3ea8");
+    box(22, 22, 212, 212, 48); g.fillStyle = cover; g.fill();
+    g.save(); box(22, 22, 212, 212, 48); g.clip();
+    g.fillStyle = "rgba(9,20,66,.3)"; g.fillRect(22, 22, 24, 212);      // binding
+    g.fillStyle = "rgba(255,255,255,.16)"; g.fillRect(46, 22, 2, 212);
+    g.restore();
+    box(72, 62, 136, 92, 7); g.fillStyle = "#f6f8ff"; g.fill();          // cover label, double ruled
+    box(78, 68, 124, 80, 3); g.strokeStyle = "#14213d"; g.lineWidth = 2; g.stroke();
+    g.fillStyle = "#14213d"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = '700 70px "Zilla Slab", Rockwell, Georgia, serif';
+    g.fillText("?", 140, 111);
+    for (var i = 0; i < 5; i++) {                                         // level meter: three of five earned
+      box(72 + i * 28, 176, 24, 16, 4);
+      g.fillStyle = i < 3 ? "#ffffff" : "rgba(255,255,255,.34)"; g.fill();
+    }
+    try { return cv.toDataURL("image/png"); } catch (e) { return null; }
+  }
+
+  function renderBadge() {
+    var dock = D.api && D.api.app && D.api.app.dock;
+    if (!dock || S.loading) return;
+    var n = dueCount(Date.now()), text = n ? String(n) : "";
+    if (text === D.badge) return;
+    D.badge = text;
+    quiet(function () { return dock.setBadge(text); });
+  }
+
+  function menuNew() { goHome(); var i = $("#topic"); if (i) i.focus(); }
+  function setMenu() {
+    var M = D.api && D.api.Menu;
+    if (!M) return;
+    var topic = [
+      { label: "New Topic", accelerator: "CmdOrCtrl+N", click: menuNew },
+      { label: "All Topics", accelerator: "CmdOrCtrl+T", click: goHome }
+    ];
+    var speed = [{ type: "separator" }];
+    TIERS.forEach(function (t) {
+      if (t.tier === "complex" && S.noDeep) return;
+      speed.push({ label: t.label + " Replies", type: "radio", checked: S.tier === t.id, click: function () { setTier(t.id); } });
+    });
+    // The Edit menu is what makes copy and paste work in the app's window. If the full menu is refused, keep the essentials.
+    quiet(function () {
+      return Promise.resolve(M.setApplicationMenu([{ label: "Topic", submenu: topic.concat(speed) }, { role: "editMenu" }, { role: "windowMenu" }]))
+        .catch(function () { return M.setApplicationMenu([{ label: "Topic", submenu: topic }, { role: "editMenu" }]); });
+    });
+  }
+
+  function renderOffer() {
+    var box = $("#app-offer"), inst = D.api && D.api.install, kids = [];
+    if (!box) return;
+    if (inst && (D.offer === "available" || D.offer === "failed")) {
+      kids.push(h("span", { text: D.offer === "failed"
+        ? "That did not install. You can also choose Install as app from this page's menu in the Claude desktop app."
+        : "Give the tutor its own window and Dock icon." }));
+      kids.push(h("button", { class: "btn small ghost", type: "button", text: "Install as app", onclick: function () { askInstall(false); } }));
+    } else if (inst && D.offer === "installed" && !D.inApp && typeof inst.open === "function") {
+      kids.push(h("span", { text: "The tutor is installed as an app on this computer." }));
+      kids.push(h("button", { class: "btn small ghost", type: "button", text: "Open app", onclick: function () { askInstall(true); } }));
+    } else if (D.offer === "installing") {
+      kids.push(h("span", { text: "Socratic Tutor is being added to your apps." }));
+    }
+    box.replaceChildren.apply(box, kids);
+  }
+  /* Called straight from the button's click: Claude refuses an install request that no click started. */
+  function askInstall(open) {
+    var inst = D.api && D.api.install, p;
+    if (!inst) return;
+    try { p = open ? inst.open() : inst.request(); } catch (e) { p = Promise.reject(e); }
+    Promise.resolve(p).then(function (r) {
+      if (r === "cancelled" || r === "opened") return;
+      if (r === "installed") D.offer = open ? "installed" : "installing";
+      else D.offer = "failed";
+      renderOffer();
+    }, function () { D.offer = "failed"; renderOffer(); });
+  }
+
+  function startDesktop(api) {
+    if (!api) return;
+    D.api = api; D.inApp = !!api.window;
+    if (api.install && typeof api.install.state === "function") {
+      quiet(function () {
+        return Promise.resolve(api.install.state()).then(function (s) {
+          D.offer = s === "available" || s === "installed" ? s : "";
+          renderOffer();
+        });
+      });
+    }
+    if (api.app && api.app.dock) {
+      // Wait briefly for the display face so the "?" matches the page; draw with the fallback face if it is slow.
+      var face = Promise.resolve();
+      try { face = Promise.race([document.fonts.load('700 70px "Zilla Slab"'), new Promise(function (r) { setTimeout(r, 1200); })]).catch(noop); } catch (e) {}
+      face.then(function () {
+        var png = drawIcon();
+        if (png) quiet(function () { return api.app.dock.setIcon(png); });
+      });
+      renderBadge();
+    }
+    if (api.window) {
+      // Options that differ from the window's own rebuild the window, so only set them when they do differ.
+      quiet(function () {
+        return Promise.resolve(api.window.getOptions()).then(function (r) {
+          var have = (r && r.applied) || {};
+          var same = Object.keys(WIN).every(function (k) { return have[k] === WIN[k]; });
+          return same ? null : api.window.setOptions(WIN);
+        });
+      });
+    }
+    setMenu();
+  }
+
+  /* ---------- Wiring ---------- */
+  ["SQL window functions", "Bayes' theorem", "Git rebase", "Musical intervals"].forEach(function (t) {
+    $("#try").append(h("button", { class: "pick", type: "button", text: t, onclick: function () { var i = $("#topic"); i.value = t; i.focus(); } }));
+  });
+  $("#new").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var topic = $("#topic").value.trim();
+    if (!topic || !ready() || S.busy) return;
+    var c = L.newCourse(topic, $("#background").value, $("#target5").checked ? 5 : 4, Date.now());
+    S.courses.set(c.id, c);
+    $("#topic").value = ""; $("#background").value = "";
+    openCourse(c.id);
+    send(L.openingMessage(c));
+  });
+  $("#conn-service").addEventListener("change", function () {
+    $("#conn-base").value = service(this.value).base; $("#conn-model").value = "";
+    showFound([]); setConnStatus("", ""); syncConnForm();
+  });
+  $("#conn-find").addEventListener("click", function () { findModels(); });
+  $("#connect").addEventListener("submit", function (e) { e.preventDefault(); connect(); });
+  $("#conn-cancel").addEventListener("click", function () { S.connOpen = false; setConnStatus("", ""); renderAll(); });
+  $("#import-file").addEventListener("change", function () { var f = this.files && this.files[0]; this.value = ""; if (f) importTopics(f); });
+  $("#send").addEventListener("click", submitAnswer);
+  $("#stop").addEventListener("click", function () { if (S.ctl) S.ctl.abort(); });
+  $("#answer").addEventListener("input", grow);
+  $("#answer").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitAnswer(); }
+  });
+  TIERS.forEach(function (t) {
+    var b = $("#tier-" + t.id);
+    b.title = modelName(t.model) + ". " + t.note;
+    b.addEventListener("click", function () { setTier(t.id); });
+  });
+
+  try { var kept = localStorage.getItem(LS_TIER); if (kept && MODELS[kept]) S.tier = kept; } catch (e) {}
+  renderAll();
+  if (STANDALONE) startStandalone();
+  else use("sample").then(function (fn) {
+    S.sample = typeof fn === "function" ? fn : null; S.via = S.sample ? "claude" : null; renderAll();
+    if (!S.sample || typeof fn.limits !== "function") return;
+    quiet(function () {
+      return Promise.resolve(fn.limits()).then(function (lim) {
+        var tiers = lim && lim.modelTiers;
+        if (Array.isArray(tiers) && tiers.indexOf("complex") < 0) dropDeep();
+      });
+    });
+  });
+  loadTopics();
+  use("desktop").then(startDesktop);
+  // Reviews come due while the app sits open, so refresh the count when it comes back into view and now and then.
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState !== "visible" || !D.inApp) return;
+    renderBadge();
+    if (!S.current && !S.loading) renderHome();
+  });
+  setInterval(renderBadge, 10 * 60 * 1000);
+})();
+</script>
+</body>
+</html>

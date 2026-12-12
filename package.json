@@ -1,0 +1,14 @@
+{
+  "name": "socratic-tutor",
+  "version": "0.1.0",
+  "description": "A tutor that teaches by asking one question at a time, on a local model, an API key, or a Claude, ChatGPT or Gemini subscription.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "node serve.js",
+    "test": "node test/logic_test.js index.html && node test/launcher_test.js && node test/bridge_test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
