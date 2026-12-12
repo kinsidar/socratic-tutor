@@ -4,6 +4,8 @@ A tutor that teaches by asking you one question at a time.
 
 You name a topic. The tutor runs a short diagnostic, breaks the topic into subskills rated 0 to 5, and then teaches with questions until every subskill reaches the level you asked for. Levels are earned by answering, never handed out.
 
+You can also paste your own notes, an article or a chapter, and be taught and tested on what that text says.
+
 It runs on a model you already have: one on your own computer, an API key, or a Claude, ChatGPT or Gemini subscription.
 
 The whole app is one HTML page (`index.html`) and a small launcher (`serve.js`). There are no dependencies and no build step.
@@ -19,6 +21,19 @@ node serve.js
 ```
 
 The launcher opens `http://localhost:4747`. Choose a model under **Connect a model**, then name a topic.
+
+On a Mac you can start it without a terminal: double-click **Start Tutor.command** in the folder. A Terminal window opens and runs the launcher; keep it open while you use the tutor and close it to stop. **Start Tutor with subscriptions.command** does the same with subscriptions switched on. If the tutor is already running, either file just opens the page. If the folder came from a download, macOS may ask you to confirm the first time.
+
+## Teach from your own text
+
+Under the subject, choose **Teach from your own notes or text** and paste the text, or load a `.txt` or `.md` file. The tutor then takes its subskills and questions from that text and marks your answers against it.
+
+- Plain text only. From a PDF or a web page, copy the text and paste it.
+- A topic keeps up to 80,000 bytes of text, about 13,000 English words. A longer text is cut at the end of a sentence, and the page says so before you start.
+- The page cuts the text into passages of about 1,000 characters. Each turn it sends the model the passages that share the most words with the question in hand, the subskill in focus and any review that is due.
+- How much it sends depends on the model. Claude, a subscription app, OpenRouter and OpenAI get the whole text at the start and up to 16,000 characters a turn. A model on your own computer gets the opening of every passage at the start and up to 3,000 characters a turn, so that everything fits its context.
+- The text is treated as something to teach, never as instructions to the model.
+- A topic started without a text sends exactly the requests it sent before this feature existed.
 
 ## Models it can use
 
@@ -63,12 +78,14 @@ Large models follow the tutoring rules well. Small local models do not, so for t
 - A level goes up only after two passes at that level (three for level 5).
 - The diagnostic can place you at level 3 at most.
 - Opening praise is removed, and LaTeX is turned into plain text.
+- With a text of your own, the grading request carries the passages the question was about, and the tutor is reminded not to read the answer out of the text.
 
 Subscription models and Claude get the simpler protocol: one request a turn, and the model keeps the record.
 
 ## Your data
 
 - Topics are kept in your browser. **Export topics** saves them to a file and **Import topics** loads them back.
+- A text you paste is stored with its topic, in the same place, and is sent to the model you connected.
 - An API key is stored by the browser and sent only to the address you entered, through the launcher.
 - The launcher listens on this computer only, serves only the page, and forwards only model-list and chat requests.
 
@@ -80,13 +97,23 @@ npm test
 
 This runs three scripts: the page's logic, the launcher, and the subscription routes. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
 
-`tools/` holds a builder for an offline preview of the Claude version and a probe that measures a real Ollama model against the page's own prompts.
+`tools/` holds a builder for an offline preview of the Claude version and two probes for a real Ollama model:
+
+- `tools/real_model_probe.js` checks whether a model keeps the reply format.
+- `tools/grade_probe.js` gives a model 16 prepared answers about a made-up text and counts how many it marks as intended.
+
+`tools/same_requests.js` compares two versions of the page and proves that topics without a text still send the same requests.
+
+[docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) explains how the project works and what is known to be weak. [AGENTS.md](AGENTS.md) has the rules for AI agents that review or change the code.
 
 ## Known limits
 
 - Opening `index.html` by double-click does not work with a local model: Ollama and LM Studio refuse a page opened as a file. Use the launcher.
 - A 7B model sometimes repeats a question or grades a near miss too kindly. The rules above still hold.
+- Against a pasted text, `qwen2.5:7b` marked 9 of the 16 prepared answers as intended. Every miss was too kind: five wrong answers were marked "partly" and two incomplete ones "correct". No wrong answer was marked "correct". With Claude Haiku through a subscription, only two answers were tried by hand, and both were marked as intended.
+- The passages for a turn are chosen by shared words, not by meaning. A question phrased with none of the text's words gets the start of the text.
 - A subscription reply takes roughly 5 to 25 seconds.
+- The double-click starters are for macOS. They were tested by running them from a shell, not yet by double-clicking in Finder.
 - Tested on macOS with Ollama (`qwen2.5:7b`), Claude Code, Codex and Antigravity. LM Studio, OpenRouter, OpenAI and Windows have not been tried.
 
 ## Credits and licence
