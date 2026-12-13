@@ -1024,7 +1024,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   }
 
   function stateFor(c, now) {
-    return {
+    var state = {
       topic: c.topic,
       learner_background: c.background || "not stated",
       target_level: c.target,
@@ -1038,6 +1038,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       notes: c.notes,
       covered: c.covered
     };
+    if (c.phase === "assessment") {
+      state.individual_checks_due = c.subskills.map(function (sk) { return sk.id; }).filter(function (id) { return !(c.assessed || []).includes(id); });
+      state.assessment_instructions = "Record checked for the question just answered. Test one remaining skill per question. After the last individual check ask a fresh problem combining skills. Only on its answer set integrated:true and record the skills tested. For one skill use a new application.";
+    }
+    return state;
   }
 
   /* The last thing the model reads. Smaller models follow what is said here far better than rules stated once at the top. */
@@ -1264,11 +1269,6 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     msgs.push({ role: "user", content: clip(learnerText, 6000) + "\n\n" + reminder(c, strict, strict && VERDICTS[opts.graded] ? opts.graded : null) +
       (!c.material ? "" : !c.subskills.length ? "\n(App reminder: take the subskills from the learner's material, not from the subject at large.)"
         : strict ? "\n(App reminder: unless the learner said \"just tell me\" or has failed this point 2-3 times, your message must not state or quote what the material says about the point in question. Ask, so that the learner recalls it.)" : "") });
-    if (c.phase === "assessment") {
-      var pending = c.subskills.filter(function (sk) { return !(c.assessed || []).includes(sk.id); });
-      msgs[msgs.length - 1].content += "\n(Assessment record: individual checks still due: " + (pending.map(function (sk) { return sk.id; }).join(", ") || "none") +
-        ". Record checked for the question just answered. Test one remaining skill per question. After the last individual check, ask a fresh problem combining skills. Only on its answer set integrated:true and record the skills it tested. For a single-skill topic use a new application.)";
-    }
     return msgs;
   }
 
