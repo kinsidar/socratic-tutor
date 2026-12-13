@@ -1151,45 +1151,6 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
      - In the diagnostic the tutor places levels itself, up to level 3 (levels 4 and 5 are reached by checked answers,
        not by placement), and a wrong answer cannot raise the subskill it tested. */
   function applyVerdict(c, update, verdict, learnerText) {
-    var aligned = alignChecks(c, update, verdict, learnerText);
-    if (!aligned || typeof aligned !== "object") return aligned;
-    if (Object.prototype.hasOwnProperty.call(aligned, "assessed")) { aligned = clone(aligned); delete aligned.assessed; }
-    if (c.phase !== "assessment" && aligned.phase !== "complete" && aligned.phase !== "assessment") return aligned;
-    if (c.phase === "complete") return aligned;
-    var out = clone(aligned);
-    delete out.assessed; // Only the page records assessment coverage.
-    var atTarget = c.subskills.length > 0 && c.subskills.every(function (sk) {
-      var level = out.levels && out.levels[sk.id] != null ? Number(out.levels[sk.id]) : sk.level;
-      return level >= c.target;
-    });
-    if (c.phase !== "assessment") {
-      if (c.phase === "teaching" && atTarget) out.phase = "assessment";
-      else delete out.phase;
-      return out;
-    }
-    var checks = checkList(out.checked).filter(function (k) {
-      return k && c.subskills.some(function (sk) { return sk.id === k.id; });
-    });
-    var grade = plainCase(learnerText) || verdict;
-    if (!atTarget || grade === "wrong" || grade === "partly" || checks.some(function (k) { return k.result === "fail" || k.result === "partial"; })) {
-      out.phase = "teaching";
-      return out;
-    }
-    var covered = c.assessed || [];
-    var ids = c.subskills.map(function (sk) { return sk.id; });
-    var passed = ids.filter(function (id) { return checks.some(function (k) { return k.id === id && k.result === "pass"; }); });
-    var valid = (!grade || grade === "correct") && passed.length > 0;
-    if (valid && ids.every(function (id) { return covered.includes(id); }) &&
-        out.integrated === true && passed.length >= Math.min(2, ids.length)) {
-      out.phase = "complete";
-    } else {
-      if (out.phase) out.phase = "assessment";
-      if (valid && passed.length === 1 && !out.integrated && !covered.includes(passed[0])) out.assessed = covered.concat(passed);
-    }
-    return out;
-  }
-
-  function alignChecks(c, update, verdict, learnerText) {
     if (!verdict) return update;
     verdict = plainCase(learnerText) || verdict;
     var out = update && typeof update === "object" && !Array.isArray(update) ? clone(update) : {};
@@ -1236,6 +1197,45 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       }
     }
     if (had || Object.keys(levels).length) out.levels = levels;
+    return out;
+  }
+
+  function assessmentVerdict(c, update, verdict, learnerText) {
+    var aligned = applyVerdict(c, update, verdict, learnerText);
+    if (!aligned || typeof aligned !== "object") return aligned;
+    if (Object.prototype.hasOwnProperty.call(aligned, "assessed")) { aligned = clone(aligned); delete aligned.assessed; }
+    if (c.phase !== "assessment" && aligned.phase !== "complete" && aligned.phase !== "assessment") return aligned;
+    if (c.phase === "complete") return aligned;
+    var out = clone(aligned);
+    delete out.assessed; // Only the page records assessment coverage.
+    var atTarget = c.subskills.length > 0 && c.subskills.every(function (sk) {
+      var level = out.levels && out.levels[sk.id] != null ? Number(out.levels[sk.id]) : sk.level;
+      return level >= c.target;
+    });
+    if (c.phase !== "assessment") {
+      if (c.phase === "teaching" && atTarget) out.phase = "assessment";
+      else delete out.phase;
+      return out;
+    }
+    var checks = checkList(out.checked).filter(function (k) {
+      return k && c.subskills.some(function (sk) { return sk.id === k.id; });
+    });
+    var grade = plainCase(learnerText) || verdict;
+    if (!atTarget || grade === "wrong" || grade === "partly" || checks.some(function (k) { return k.result === "fail" || k.result === "partial"; })) {
+      out.phase = "teaching";
+      return out;
+    }
+    var covered = c.assessed || [];
+    var ids = c.subskills.map(function (sk) { return sk.id; });
+    var passed = ids.filter(function (id) { return checks.some(function (k) { return k.id === id && k.result === "pass"; }); });
+    var valid = (!grade || grade === "correct") && passed.length > 0;
+    if (valid && ids.every(function (id) { return covered.includes(id); }) &&
+        out.integrated === true && passed.length >= Math.min(2, ids.length)) {
+      out.phase = "complete";
+    } else {
+      if (out.phase) out.phase = "assessment";
+      if (valid && passed.length === 1 && !out.integrated && !covered.includes(passed[0])) out.assessed = covered.concat(passed);
+    }
     return out;
   }
 
@@ -1294,7 +1294,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     clone: clone, splitReply: splitReply, parseTail: parseTail, newCourse: newCourse, openingMessage: openingMessage,
     normalize: normalize, applyUpdate: applyUpdate, commitTurn: commitTurn, reviewDue: reviewDue, dueList: dueList,
     overall: overall, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
-    stripThink: stripThink, plainMath: plainMath, needsRepair: needsRepair, buildStateRequest: buildStateRequest, mergeUpdates: mergeUpdates, applyVerdict: applyVerdict, plainCase: plainCase,
+    stripThink: stripThink, plainMath: plainMath, needsRepair: needsRepair, buildStateRequest: buildStateRequest, mergeUpdates: mergeUpdates, applyVerdict: assessmentVerdict, plainCase: plainCase,
     buildGradeRequest: buildGradeRequest, parseGrade: parseGrade, gradeFirst: gradeFirst, dropPraise: dropPraise, flatten: flatten,
     MATERIAL_MAX: MATERIAL_MAX, ROOM: ROOM, newMaterial: newMaterial, passages: passages, relevant: relevant, words: words
   };
