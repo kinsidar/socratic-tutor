@@ -182,7 +182,7 @@ rm = L.buildInput(three, "ans", t0, { verdict: true }).pop().content;
 assert.ok(/Work on subskill s1 \(.+\), now at level 3 of 4\./.test(rm) && /Do not open with praise/.test(rm) && /Never ask a question you have already asked/.test(rm));
 const assess = L.clone(three); assess.phase = "assessment";
 assert.ok(/final assessment/.test(L.buildInput(assess, "ans", t0, { verdict: true }).pop().content));
-assert.deepStrictEqual(L.applyVerdict(assess, null, "correct"), {}, "nothing is invented outside teaching");
+assert.deepStrictEqual(L.applyVerdict(assess, null, "correct"), {phase:"teaching"}, "a premature assessment returns to teaching");
 const cold = L.clone(c); cold.subskills[0].passes = 0;
 assert.deepStrictEqual(L.applyVerdict(cold, { levels: { s1: 4 } }, "correct"), { levels: {}, checked: [{ id: "s1", result: "pass" }] }, "first pass does not raise");
 // replies without a verdict (Claude) are left exactly as they are
@@ -218,6 +218,30 @@ assert.strictEqual(L.plainMath("Use `a\\` here"), "Use `a\\` here");
 assert.strictEqual(L.splitReply("Is \\( P(A \\mid B) \\) the same?\n<<<STATE>>>\n{}").say, "Is P(A | B) the same?");
 assert.ok(/judged the learner's message as: wrong/.test(L.buildStateRequest(c, "a", "b", t0, "wrong")[0].content));
 assert.ok(!/judged/.test(L.buildStateRequest(c, "a", "b", t0, null)[0].content));
+// Only separate individual checks followed by an integrated pass can complete a topic.
+{
+  const initial = L.clone(c);
+  initial.phase = "teaching";
+  initial.subskills.forEach(sk => { sk.level = initial.target; });
+  function record(course, grade, fields) {
+    return L.commitTurn(course, "answer", "Next?", L.applyVerdict(course, fields, grade, "answer"), t0).course;
+  }
+  for (const protocol of [null, "correct"]) {
+    let exam = record(initial, protocol, {phase:"complete", assessed:["s1","s2"]});
+    assert.strictEqual(exam.phase, "assessment");
+    const check = id => ({id, result:"pass"});
+    assert.strictEqual(record(exam, "wrong", {phase:"complete"}).phase, "teaching");
+    assert.strictEqual(record(exam, protocol, {phase:"complete", integrated:true, checked:[check("s1"),check("s2")]}).phase, "assessment");
+    for (const sk of exam.subskills) exam = record(exam, protocol, {phase:"complete", checked:[check(sk.id)]});
+    exam = L.normalize(L.serialize(exam));
+    assert.deepStrictEqual(exam.assessed, ["s1","s2"]);
+    assert.strictEqual(record(exam, "none", {phase:"complete", integrated:true}).phase, "assessment");
+    assert.strictEqual(record(exam, protocol, {phase:"complete", integrated:true, checked:[check("s1")]}).phase, "assessment");
+    const done = record(exam, protocol, {integrated:true, checked:[check("s1"),check("s2")]});
+    assert.strictEqual(done.phase, "complete");
+    assert.ok(!done.assessed);
+  }
+}
 // 11. a diagnostic that runs long is closed: first by the reminder, then by the app
 let dg = diag2;
 for (let i = 0; i < 6; i++) dg = L.commitTurn(dg, "hint", "Q?", {checked:[{id:"s1",result:"pass"}],levels:{s1:3},phase:"teaching"}, t0).course;

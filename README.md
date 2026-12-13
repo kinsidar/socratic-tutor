@@ -84,6 +84,8 @@ Large models follow the tutoring rules well. Small local models do not, so for t
 
 Subscription models and Claude get the simpler protocol: one request a turn, and the model keeps the record.
 
+Completion on every connection requires a passing assessment check for each skill and a separate passing problem combining skills. A single-skill topic ends with a new application. Assessment progress is saved with the topic.
+
 ## Your data
 
 - Topics are kept in your browser. **Export topics** saves them to a file and **Import topics** loads them back.
