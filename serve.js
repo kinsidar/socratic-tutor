@@ -23,7 +23,7 @@
   - It listens on 127.0.0.1 and ::1 only, so other machines cannot reach it.
   - It forwards a request only when it comes from the page it served, and only to the
     four paths a model service needs: chat and model list, in the Ollama and OpenAI forms.
-  - It keeps nothing. An API key typed into the page is stored by the browser and travels
+  - In the default mode it keeps no lessons. An API key typed into the page is stored by the browser and travels
     through the launcher to the address you entered, and nowhere else.
 
   Subscriptions (--subscriptions):
@@ -48,6 +48,7 @@ const https = require("https");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
+const crypto = require("crypto");
 const { spawn } = require("child_process");
 
 const args = process.argv.slice(2);
@@ -58,7 +59,7 @@ function option(name, fallback) {
 }
 
 if (flag("--help") || flag("-h")) {
-  console.log("Usage: node serve.js [--port 4747] [--no-open] [--subscriptions]");
+  console.log("Usage: node serve.js [--port 4747] [--no-open] [--subscriptions] [--shared]");
   process.exit(0);
 }
 
@@ -77,6 +78,21 @@ const ROUTES = {
   POST: ["/chat/completions", "/api/chat"]
 };
 const BRIDGE = flag("--subscriptions") || flag("--bridge");
+
+// Private single-user hosting. Tailscale Serve authenticates the peer and strips
+// incoming identity headers. This process must continue to listen on loopback only.
+const SHARED = flag("--shared");
+let sharedOrigin, sharedUser, sharedDir;
+if (SHARED) {
+  sharedOrigin = process.env.TUTOR_ORIGIN || "";
+  sharedUser = process.env.TUTOR_USER || "";
+  sharedDir = process.env.TUTOR_DATA_DIR || "";
+  if (!/^https?:\/\/[a-z0-9.-]+\.ts\.net(:[0-9]+)?$/.test(sharedOrigin) ||
+      !sharedUser || !path.isAbsolute(sharedDir) || !BRIDGE) {
+    throw Error("--shared needs --subscriptions, TUTOR_ORIGIN (a Tailscale URL), TUTOR_USER and an absolute TUTOR_DATA_DIR");
+  }
+  fs.mkdirSync(sharedDir, { recursive: true, mode: 0o700 });
+}
 
 function send(res, status, type, body, extra) {
   const headers = Object.assign({
@@ -299,6 +315,7 @@ function readJson(req, res, then) {
 function reply(req, res) {
   readJson(req, res, function (ask) {
     const id = String(ask.cli || "");
+    if (SHARED && (id !== "codex" || ask.model)) return refuse(res, 403, "Use the model configured on the Mac.");
     if (!Object.prototype.hasOwnProperty.call(CLIS, id)) return refuse(res, 400, "Unknown app.");
     const cli = CLIS[id], model = String(ask.model == null ? "" : ask.model).trim();
     if (model && !MODEL_NAME.test(model)) return refuse(res, 400, "That model name has characters the launcher does not pass on.", { "X-Tutor-Error": "cli_model" });
@@ -394,13 +411,74 @@ function models(id, res) {
   });
 }
 
+// Keep comparison and atomic replacement in one synchronous operation. Each lesson
+// is small. A stale edit becomes a separate lesson so neither device loses a turn.
+function sharedTopics(req, res) {
+  function json(data) { send(res, 200, "application/json", JSON.stringify(data)); }
+  function record(file) { return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null; }
+  function store(file, topic) {
+    const version = crypto.randomUUID();
+    const tmp = file + "." + version + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify({ version, topic }), { mode: 0o600, flag: "wx" });
+    fs.renameSync(tmp, file);
+    return version;
+  }
+  if (req.method === "GET") {
+    try {
+      const rows = fs.readdirSync(sharedDir).filter(n => /^topic-[A-Za-z0-9_-]+\.json$/.test(n))
+        .map(n => record(path.join(sharedDir, n))).filter(r => r && r.topic);
+      return json(rows);
+    } catch (e) { return refuse(res, 500, "Could not read the lessons."); }
+  }
+  if (req.method !== "POST") return refuse(res, 405, "Method not allowed.");
+  readJson(req, res, function (change) {
+    const { id, previous, topic } = change;
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{3,60}$/.test(id) ||
+      !(previous === null || typeof previous === "string") ||
+      !(topic === null || (topic && topic.id === id && typeof topic.topic === "string" &&
+        Array.isArray(topic.log) && topic.log.length && Buffer.byteLength(JSON.stringify(topic)) <= 250000))) {
+      return refuse(res, 400, "Invalid lesson.");
+    }
+    try {
+      const file = path.join(sharedDir, "topic-" + id + ".json");
+      const old = record(file);
+      if (old && JSON.stringify(old.topic) === JSON.stringify(topic)) return json(old);
+      if ((old ? old.version : null) !== previous) {
+        if (!topic) return refuse(res, 409, "The lesson changed on another device. Refresh before deleting it.");
+        const digest = crypto.createHash("sha256").update(JSON.stringify(change)).digest("hex").slice(0, 32);
+        const fork = { ...topic, id: "copy-" + digest, topic: topic.topic.slice(0, 115) + " (recovered copy)" };
+        const copyFile = path.join(sharedDir, "topic-" + fork.id + ".json");
+        const copy = record(copyFile);
+        if (copy && !copy.topic) return refuse(res, 409, "This recovered lesson was deleted.");
+        return json({ ...(copy || { version: store(copyFile, fork), topic: fork }), original: old });
+      }
+      return json({ version: store(file, topic), topic });
+    } catch (e) { return refuse(res, 500, "Could not save the lesson."); }
+  });
+}
+
 function handle(req, res) {
   // A page on another site could point a look-alike name at this machine. The Host check stops that.
-  if (!HOSTS.has(String(req.headers.host || "").toLowerCase())) return refuse(res, 403, "Open the tutor at http://localhost:" + PORT + ".");
+  const host = String(req.headers.host || "").toLowerCase();
+  if (SHARED) {
+    if (req.headers["tailscale-user-login"] !== sharedUser ||
+        !(host === new URL(sharedOrigin).host || HOSTS.has(host))) return refuse(res, 403, "Private tutor.");
+  } else if (!HOSTS.has(host)) return refuse(res, 403, "Open the tutor at http://localhost:" + PORT + ".");
   let url;
   try { url = new URL(req.url, "http://localhost"); } catch (e) { return refuse(res, 400, "Bad request."); }
   const route = url.pathname;
 
+  if (SHARED && route.startsWith("/__tutor/")) {
+    if (req.headers["x-tutor-client"] !== "shared" ||
+        (req.headers.origin && req.headers.origin !== sharedOrigin) ||
+        (req.method !== "GET" && req.headers.origin !== sharedOrigin) ||
+        (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")) {
+      return refuse(res, 403, "Use the private tutor page.");
+    }
+    if (route === "/__tutor/topics") return sharedTopics(req, res);
+    if (route === "/__tutor/cli" && req.method === "POST") return reply(req, res);
+    return refuse(res, 404, "Not available in shared mode.");
+  }
   if (route === "/__tutor/proxy") {
     if (req.method !== "GET" && req.method !== "POST") return refuse(res, 405, "Method not allowed.");
     if (!fromOurPage(req)) return refuse(res, 403, "Only the tutor page may use the launcher.");
@@ -419,7 +497,7 @@ function handle(req, res) {
   if (route === "/" || route === "/index.html") {
     return fs.readFile(PAGE, function (err, data) {
       if (err) return send(res, 500, "text/plain; charset=utf-8", "index.html is missing. Keep it in the same folder as serve.js.");
-      send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : data, { "Referrer-Policy": "no-referrer" });
+      send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : SHARED ? data.toString("utf8").replace("<head>", '<head><meta name="tutor-storage" content="shared">') : data, SHARED ? { "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY" } : { "Referrer-Policy": "no-referrer" });
     });
   }
   refuse(res, 404, "Not found.");
@@ -473,5 +551,5 @@ main.listen(PORT, "127.0.0.1", function () {
     console.log("Subscriptions are on: " + Object.keys(CLIS).map(function (id) { return CLIS[id].name + (have[id] ? " found" : " not found"); }).join(", ") + ".");
   }
   console.log("Press Ctrl+C to stop.");
-  if (!flag("--no-open")) openBrowser(address);
+  if (!flag("--no-open")) openBrowser(SHARED ? sharedOrigin : address);
 });

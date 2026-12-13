@@ -24,6 +24,14 @@ The launcher opens `http://localhost:4747`. Under **Connect a model**, choose ho
 
 On a Mac you can start it without a terminal: double-click **Start Tutor.command** in the folder. A Terminal window opens and runs the launcher; keep it open while you use the tutor and close it to stop. **Start Tutor with subscriptions.command** does the same with subscriptions switched on. If the tutor is already running, either file just opens the page. If the folder came from a download, macOS may ask you to confirm the first time.
 
+## Private Mac hosting
+
+For one learner using multiple devices, the launcher can keep lessons on the Mac and run the Mac's signed-in Codex subscription. Open the same private address on each device. Sign in to Tailscale with the same user on both. Existing browser lessons can be moved with **Export topics** and **Import topics**.
+
+Start the launcher with `--no-open --shared --subscriptions` and configure Tailscale Serve to proxy to its loopback port. Set `TUTOR_ORIGIN` to the exact Tailscale Serve origin, `TUTOR_USER` to the permitted Tailscale login, and `TUTOR_DATA_DIR` to a private, dedicated absolute directory. Use Serve's private HTTP or HTTPS proxy. The service relies on its verified user header and the loopback listener. Use a service manager to keep the process running.
+
+The home screen refreshes from the Mac when the page regains focus and periodically while open. An answer being drafted keeps its original question. If two devices edit the same version, the Mac keeps the second edit as a recovered copy. Exported topics and backups of the data directory can be used to recover lessons.
+
 ## Teach from your own text
 
 Under the subject, choose **Teach from your own notes or text** and paste the text, or load a `.txt` or `.md` file. The tutor then takes its subskills and questions from that text and marks your answers against it.
@@ -96,7 +104,7 @@ Subscription models and Claude get the simpler protocol: one request a turn, and
 npm test
 ```
 
-This runs three scripts: the page's logic, the launcher, and the subscription routes. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
+This runs the page logic, launcher, subscription bridge, and private hosting checks. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
 
 With Chrome or Chromium installed, set `CHROME_BIN` to its executable and run `npm run test:ui` for the offline browser checks. They cover setup recovery, per-topic drafts, connection choices, resuming a lesson, goal counts, and the phone skill map.
 

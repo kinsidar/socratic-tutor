@@ -113,6 +113,37 @@ async function exercise(page, mock) {
   check(q("#map-head .total").textContent === saved.subskills.length + " of " + saved.subskills.length + " skills at goal", "Completed topic shows the chosen goal");
   frame.width = 1280;
   await until(() => q("#map-body").getClientRects().length && q(".talk").getClientRects().length, "Desktop retains both panes");
+
+  // Two fresh page instances share only an in-memory stand-in for the Mac.
+  page = page.replace("<head>", '<head><meta name="tutor-storage" content="shared">');
+  let rows = [];
+  window.hostRequest = async (route, opts) => {
+    check(opts.headers["X-Tutor-Client"] === "shared", "Shared client identifies its requests");
+    if (route === "/__tutor/cli") {
+      check(JSON.parse(opts.body).cli === "codex", "Use the Mac model");
+      const state = { subskills: [{id:"s1",name:"Partitions"}], focus:"s1" };
+      const delta = "What is a partition?\n<<<STATE>>>\n" + JSON.stringify(state);
+      return new Response(JSON.stringify({ delta }) + "\n" + JSON.stringify({done:true}) + "\n");
+    }
+    check(route === "/__tutor/topics", "Only expected shared routes");
+    if (!opts.body) return Response.json(rows);
+    const change = JSON.parse(opts.body);
+    const row = {version:"first", topic: change.topic};
+    rows = [row];
+    return Response.json(row);
+  };
+  const host = "window.fetch = parent.hostRequest;";
+  await load(host);
+  check(q("#connect").hidden && !q("#start").disabled, "Mac supplies the connection");
+  q("#topic").value = "Shared lesson"; q("#start").click();
+  await until(() => rows.length && q("#save").textContent.includes("Saved on your Mac"), "First device saves on Mac");
+  await load(host);
+  q("#resume-topic").click();
+  check(q("#thread-in").innerText.includes("What is a partition?"), "Second page resumes the same question");
+  rows = [];
+  frame.contentWindow.dispatchEvent(new Event("focus"));
+  await until(() => !q("#home").hidden && q("#resume").hidden, "Remote deletion refreshes the open lesson");
+
 }
 
 function run() {
