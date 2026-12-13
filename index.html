@@ -932,6 +932,9 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         lastAt: s.lastAt == null ? null : intOr(s.lastAt, null)
       });
     });
+    if (c.phase === "assessment" && Array.isArray(raw.assessed)) {
+      c.assessed = c.subskills.map(function (sk) { return sk.id; }).filter(function (id) { return raw.assessed.includes(id); });
+    }
     if (raw.focus != null && c.subskills.some(function (s) { return s.id === String(raw.focus); })) c.focus = String(raw.focus);
     (Array.isArray(raw.notes) ? raw.notes : []).slice(-12).forEach(function (n) { if (typeof n === "string" && n.trim()) c.notes.push(clip(n.trim(), 240)); });
     (Array.isArray(raw.log) ? raw.log : []).forEach(function (t) {
@@ -979,6 +982,8 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       if (s.lastAt == null) { s.lastAt = now; s.lastTurn = c.turn; }
     });
     if (PHASES.indexOf(u.phase) >= 0) c.phase = u.phase;
+    if (c.phase !== "assessment") delete c.assessed;
+    else if (Array.isArray(u.assessed)) c.assessed = u.assessed.slice();
     if (u.focus != null && by[String(u.focus)]) c.focus = String(u.focus);
     if (typeof u.note === "string" && u.note.trim()) {
       var note = clip(u.note.trim(), 240), key = note.toLowerCase();
@@ -1141,6 +1146,45 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
      - In the diagnostic the tutor places levels itself, up to level 3 (levels 4 and 5 are reached by checked answers,
        not by placement), and a wrong answer cannot raise the subskill it tested. */
   function applyVerdict(c, update, verdict, learnerText) {
+    var aligned = alignChecks(c, update, verdict, learnerText);
+    if (!aligned || typeof aligned !== "object") return aligned;
+    if (Object.prototype.hasOwnProperty.call(aligned, "assessed")) { aligned = clone(aligned); delete aligned.assessed; }
+    if (c.phase !== "assessment" && aligned.phase !== "complete" && aligned.phase !== "assessment") return aligned;
+    if (c.phase === "complete") return aligned;
+    var out = clone(aligned);
+    delete out.assessed; // Only the page records assessment coverage.
+    var atTarget = c.subskills.length > 0 && c.subskills.every(function (sk) {
+      var level = out.levels && out.levels[sk.id] != null ? Number(out.levels[sk.id]) : sk.level;
+      return level >= c.target;
+    });
+    if (c.phase !== "assessment") {
+      if (c.phase === "teaching" && atTarget) out.phase = "assessment";
+      else delete out.phase;
+      return out;
+    }
+    var checks = checkList(out.checked).filter(function (k) {
+      return k && c.subskills.some(function (sk) { return sk.id === k.id; });
+    });
+    var grade = plainCase(learnerText) || verdict;
+    if (!atTarget || grade === "wrong" || grade === "partly" || checks.some(function (k) { return k.result === "fail" || k.result === "partial"; })) {
+      out.phase = "teaching";
+      return out;
+    }
+    var covered = c.assessed || [];
+    var ids = c.subskills.map(function (sk) { return sk.id; });
+    var passed = ids.filter(function (id) { return checks.some(function (k) { return k.id === id && k.result === "pass"; }); });
+    var valid = (!grade || grade === "correct") && passed.length > 0;
+    if (valid && ids.every(function (id) { return covered.includes(id); }) &&
+        out.integrated === true && passed.length >= Math.min(2, ids.length)) {
+      out.phase = "complete";
+    } else {
+      if (out.phase) out.phase = "assessment";
+      if (valid && passed.length === 1 && !out.integrated && !covered.includes(passed[0])) out.assessed = covered.concat(passed);
+    }
+    return out;
+  }
+
+  function alignChecks(c, update, verdict, learnerText) {
     if (!verdict) return update;
     verdict = plainCase(learnerText) || verdict;
     var out = update && typeof update === "object" && !Array.isArray(update) ? clone(update) : {};
@@ -1220,6 +1264,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     msgs.push({ role: "user", content: clip(learnerText, 6000) + "\n\n" + reminder(c, strict, strict && VERDICTS[opts.graded] ? opts.graded : null) +
       (!c.material ? "" : !c.subskills.length ? "\n(App reminder: take the subskills from the learner's material, not from the subject at large.)"
         : strict ? "\n(App reminder: unless the learner said \"just tell me\" or has failed this point 2-3 times, your message must not state or quote what the material says about the point in question. Ask, so that the learner recalls it.)" : "") });
+    if (c.phase === "assessment") {
+      var pending = c.subskills.filter(function (sk) { return !(c.assessed || []).includes(sk.id); });
+      msgs[msgs.length - 1].content += "\n(Assessment record: individual checks still due: " + (pending.map(function (sk) { return sk.id; }).join(", ") || "none") +
+        ". Record checked for the question just answered. Test one remaining skill per question. After the last individual check, ask a fresh problem combining skills. Only on its answer set integrated:true and record the skills it tested. For a single-skill topic use a new application.)";
+    }
     return msgs;
   }
 
