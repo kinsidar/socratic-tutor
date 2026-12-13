@@ -6,7 +6,7 @@ You name a topic. The tutor runs a short diagnostic, breaks the topic into subsk
 
 You can also paste your own notes, an article or a chapter, and be taught and tested on what that text says.
 
-It runs on a model you already have: one on your own computer, an API key, or a Claude, ChatGPT or Gemini subscription.
+The primary teaching experience is designed for current high-capability Claude and ChatGPT models. You can use Claude inside its artifact runtime, or use a Claude or ChatGPT subscription through the local launcher. Local models, other compatible APIs and Gemini remain supported.
 
 The whole app is one HTML page (`index.html`) and a small launcher (`serve.js`). There are no dependencies and no build step.
 
@@ -33,7 +33,7 @@ Under the subject, choose **Teach from your own notes or text** and paste the te
 - The page cuts the text into passages of about 1,000 characters. Each turn it sends the model the passages that share the most words with the question in hand, the subskill in focus and any review that is due.
 - How much it sends depends on the model. Claude, a subscription app, OpenRouter and OpenAI get the whole text at the start and up to 16,000 characters a turn. A model on your own computer gets the opening of every passage at the start and up to 3,000 characters a turn, so that everything fits its context.
 - The text is treated as something to teach, never as instructions to the model.
-- A topic started without a text sends exactly the requests it sent before this feature existed.
+- The original own-text release preserved requests for topics without a text across 1,279 regression comparisons. General changes to teaching and assessment apply to both kinds of topic.
 
 ## Models it can use
 
@@ -70,7 +70,7 @@ The same page also runs as a Claude artifact. There it uses the viewer's own Cla
 
 ## How answers are checked
 
-Large models follow the tutoring rules well. Small local models do not, so for those the page does the bookkeeping itself:
+The connection determines how a turn is sent. OpenAI-format endpoints and local model servers use separate grading and tutoring requests:
 
 - Each answer is graded in a separate short request before the tutor replies.
 - A wrong answer can never be recorded as a pass, and "I don't know" counts as wrong.
@@ -95,7 +95,7 @@ Subscription models and Claude get the simpler protocol: one request a turn, and
 npm test
 ```
 
-This runs three scripts: the page's logic, the launcher, and the subscription routes. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
+This runs offline checks for the page's logic, the launcher, the subscription routes and the evaluation harness. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
 
 `tools/` holds a builder for an offline preview of the Claude version and two probes for a real Ollama model:
 
@@ -105,6 +105,19 @@ This runs three scripts: the page's logic, the launcher, and the subscription ro
 `tools/same_requests.js` compares two versions of the page and proves that topics without a text still send the same requests.
 
 [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) explains how the project works and what is known to be weak. [AGENTS.md](AGENTS.md) has the rules for AI agents that review or change the code.
+
+### Evaluating the tutor
+
+Use a leading Claude model and a leading ChatGPT model as the primary check on teaching quality. Review the actual replies for reasoning, a single relevant follow-up, and feedback that fits the learner's answer. Check the saved skill record separately. A small Ollama model is useful for testing format recovery, grading leniency and context limits. Report results for the model and route exercised.
+
+The opt-in subscription probe uses four synthetic workshop examples. Start the launcher with subscriptions enabled, then run one command for each model. Replace the model arguments with names available to your account. Each run uses subscription allowance.
+
+```sh
+node tools/frontier_probe.js index.html http://localhost:4747 claude opus
+node tools/frontier_probe.js index.html http://localhost:4747 codex YOUR_CHATGPT_MODEL
+```
+
+The probe prints the requested model, each tutor reply, any repair, the expected and recorded mark and level, and a total. Read the replies even when the records match. The artifact and OpenAI-format API are separate routes. In the 13 December 2026 subscription run, Claude Code (requested `opus`) and Codex (requested `gpt-6.2-astra`) each produced all four expected records. The cases, qualitative observations and test boundaries are in [the project context](docs/PROJECT_CONTEXT.md#9-what-has-been-tested).
 
 ## Known limits
 

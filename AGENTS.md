@@ -33,6 +33,10 @@ Read [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) first. It explains what 
 
 ## Measuring a model
 
+- Design for deep understanding with leading Claude and ChatGPT models. Evaluate changes to teaching quality on both families where access permits. Exercise the delivery route being claimed and identify the requested model or alias, route, date, cases and limitations.
+- Use the opt-in `tools/frontier_probe.js` for repeatable subscription comparisons. Inspect the actual replies as well as their marks. Use fictional lesson material. Live evaluations are separate from `npm test`, whose tests always use stand-ins.
+- Treat small local models as a compatibility target. Use their probes to evaluate resource limits, formatting, grading and recovery on that model. Report frontier and local results separately.
+
 - `node tools/grade_probe.js index.html http://localhost:11434 <model>` reports how a local model marks 16 prepared answers against a made-up text.
 - `node tools/real_model_probe.js index.html http://localhost:11434 <model>` reports whether it keeps the reply format.
 
