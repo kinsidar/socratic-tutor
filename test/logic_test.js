@@ -266,6 +266,13 @@ assert.strictEqual(L.dropPraise("Great start! N", "correct", true), "Correct. N"
 assert.strictEqual(L.dropPraise("Good question: wh", "none", true), "Good question: wh");
 assert.strictEqual(L.dropPraise("Goodness of fit", "correct", true), "Goodness of fit");
 assert.strictEqual(L.dropPraise("Great", "correct"), "Great", "a finished message is never emptied");
+// Answers can be tentative or followed by a question.
+for (const answer of ["Both quantities doubled. Is that right?", "Yes, both doubled.", "The ratio stays constant?", "Yes"]) {
+  assert.strictEqual(L.gradeFirst(c, answer), true);
+  assert.strictEqual(L.applyVerdict(c, {}, "correct", answer).checked[0].result, "pass");
+}
+assert.ok(L.buildInput(c, "Both doubled. Is that right?", t0).pop().content.includes("confirmation directly"));
+assert.ok(!L.buildInput(c, "Both doubled.", t0).pop().content.includes("confirmation directly"));
 // 15. one text for a command-line app; single-dollar maths
 const flat = L.flatten(L.buildInput(c, "my answer", t0));
 assert.ok(flat.startsWith(L.RULES) && flat.includes("\n\nCONVERSATION SO FAR\nLEARNER: ") && flat.includes("\n\nTUTOR: ") && flat.includes("\n\nTHE LEARNER'S NEW MESSAGE\nmy answer\n\n(App reminder"));
