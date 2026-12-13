@@ -677,8 +677,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     return "<<<MATERIAL\n" + idx.map(function (k) {
       var p = ps[k];
       if (!most) return "[passage " + (k + 1) + " of " + ps.length + "]\n" + shield(p);
-      if (p.length > most) { p = p.slice(0, most); p = p.slice(0, Math.max(p.lastIndexOf(" "), Math.floor(most * 0.6))) + " \u2026"; }
-      return "[passage " + (k + 1) + "] " + shield(p.replace(/\s*\n\s*/g, " / "));
+      var headings = p.split("\n").filter(function (line) { return /^#{1,6}\s+/.test(line); });
+      var summary = (headings.length ? headings.join(" / ") + " | " + p.split("\n").filter(function (line) { return !/^#{1,6}\s+/.test(line); }).join(" ") : p).replace(/\s+/g, " ").trim();
+      if (summary.length > most) summary = summary.slice(0, most - 1).replace(/[\uD800-\uDBFF]$/, "") + "\u2026";
+      return "[passage " + (k + 1) + "] " + shield(summary);
     }).join(most ? "\n" : "\n\n") + "\nMATERIAL>>>";
   }
   /* The part of a tutoring request that carries the material: what it is, how to use it, and the passages for this turn. */
@@ -690,11 +692,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     if (!c.subskills.length) {
       if (total <= sizes.first) { idx = all; cover = "All of it is below, in " + n + (n === 1 ? " passage." : " passages."); }
       else {                                        // too long to read at once: the opening of every passage, so that no part of the text goes unseen
-        var step = Math.max(1, Math.ceil(n * 76 / sizes.first));
-        idx = all.filter(function (k) { return k % step === 0; });
-        most = Math.max(60, Math.floor(sizes.first / idx.length) - 16);
-        cover = "It is too long to show at once (" + n + " passages), so below is only the opening of " + (step > 1 ? "every " + step + (step === 2 ? "nd" : step === 3 ? "rd" : "th") + " passage" : "each passage") +
-          ", to show what it covers. From the next turn on the app shows in full the passages that matter.";
+        idx = all;
+        // Reserve a labelled line for each passage before spending room on detail.
+        most = Math.floor(sizes.first / n) - ("[passage " + n + "] ").length - 2;
+        cover = "It is too long to show at once (" + n + " passages). Each numbered line below lists section headings or an opening excerpt, shortened to fit. Use this outline to plan the topic; base questions on facts actually shown.";
       }
     } else {
       var q = [{ text: lastTutor(c), weight: 3 }, { text: learnerText, weight: 1 }], focus = null;   // the question in hand comes first
@@ -786,7 +787,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   }
 
   /* A second, smaller request for the state block alone, for when a reply came back without a usable one. */
-  function buildStateRequest(c, learnerText, say, now, verdict) {
+  function buildStateRequest(c, learnerText, say, now, verdict, room) {
     return [{ role: "user", content: [
       "You keep the records for a tutoring app. Below are the app's current state, the learner's latest message and the tutor's reply to it. Write the state update that belongs with the tutor's reply.",
       "Reply with ONLY one JSON object and no other text. Fields (leave out any that do not apply):",
@@ -802,7 +803,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       "",
       "TUTOR'S REPLY",
       clip(say, 3000)
-    ].concat(verdict && verdict !== "none" ? ["", "The tutor judged the learner's message as: " + verdict + ". \"checked\" must agree with that."] : []).join("\n") }];
+    ].concat(c.material && !c.subskills.length ? ["", materialBlock(c, learnerText, now, room), "Rebuild the subskills from this same outline or text."] : []).concat(verdict && verdict !== "none" ? ["", "The tutor judged the learner's message as: " + verdict + ". \"checked\" must agree with that."] : []).join("\n") }];
   }
 
   /* Split the tutor's reply into what the learner sees and the state block after the marker. */
@@ -2175,7 +2176,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       // The reply came without a usable state block (weaker models do this): ask once more, for the record alone.
       if (S.ctl === ctl && S.current === id) { S.live = parts.say; paintLive(); }
       var again = outside ? { signal: ctl.signal, json: true } : { cache: false, signal: ctl.signal, modelTier: "quick", model: MODELS.quick };
-      return ask(L.buildStateRequest(c, text, parts.say, Date.now(), parts.verdict), again).then(
+      return ask(L.buildStateRequest(c, text, parts.say, Date.now(), parts.verdict, room), again).then(
         function (r2) { return { res: res, say: parts.say, update: L.applyVerdict(c, L.mergeUpdates(update, L.parseTail(r2 && r2.text)), parts.verdict, text) }; },
         function () { return { res: res, say: parts.say, update: L.applyVerdict(c, update, parts.verdict, text) }; });
     }).then(function (got) {

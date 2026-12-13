@@ -359,7 +359,7 @@ for (const keep of ["It costs $5 and $7.", "Between $10k and $20k a year", "$5-$
   assert.ok(lps.length > 60 && !lm.cut);
   const block = (x) => x.slice(x.indexOf("<<<MATERIAL\n") + 12, x.indexOf("\nMATERIAL>>>"));
   inp = L.buildInput(lc, L.openingMessage(lc), t0, { verdict: true, room: "small" });
-  assert.ok(/It is too long to show at once \(\d+ passages\), so below is only the opening of (each passage|every \d+(nd|rd|th) passage)/.test(inp[0].content));
+  assert.ok(/It is too long to show at once \(\d+ passages\)\. Each numbered line below/.test(inp[0].content));
   let over = block(inp[0].content);
   assert.ok(over.length <= L.ROOM.small.first && over.startsWith("[passage 1] ") && over.includes("(batch 8)") && over.includes("[passage " + lps.length + "] "), "the overview spans the whole text: " + over.length);
   assert.strictEqual(over.split("\n").length, lps.length, "one line for every passage, none skipped");
@@ -370,6 +370,12 @@ for (const keep of ["It costs $5 and $7.", "Between $10k and $20k a year", "$5-$
   assert.ok(Buffer.byteLength(maxDoc.text) > 70000 && over.length <= L.ROOM.small.first + 400 && over.split("\n").length >= 60, "largest text: " + over.length + " chars, " + over.split("\n").length + " lines");
   inp = L.buildInput(lc, L.openingMessage(lc), t0);
   assert.ok(inp[0].content.includes("All of it is below") && block(inp[0].content).length > longDoc.length * 0.95, "a large model reads a long text whole at the start");
+  const uneven = Array.from({length: 130}, (_, i) => "Opening words. " + "fact ".repeat(110) + "\n## Section " + i).join("\n\n");
+  const outlined = L.newCourse("Outline", "", 4, t0, M("", uneven));
+  const outline = block(L.buildInput(outlined, "go", t0, {room:"small"})[0].content);
+  for (let i = 0; i < 130; i++) assert.ok(outline.includes("## Section " + i + " "), "heading " + i);
+  assert.ok(outline.length <= L.ROOM.small.first);
+  assert.strictEqual(block(L.buildStateRequest(outlined, "go", "First question?", t0, null, "small")[0].content), outline);
   // teaching turns
   const taught = L.normalize({ id: "cmat01", topic: "Kilns", target: 4, phase: "teaching", focus: "s3", turn: 7, material: lm,
     subskills: [{ id: "s1", name: "Drying", level: 2 }, { id: "s2", name: "Bisque firing", level: 1 }, { id: "s3", name: "Glaze mixing", level: 1 }, { id: "s4", name: "Cooling", level: 0 }],

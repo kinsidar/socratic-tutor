@@ -31,7 +31,7 @@ Under the subject, choose **Teach from your own notes or text** and paste the te
 - Plain text only. From a PDF or a web page, copy the text and paste it.
 - A topic keeps up to 80,000 bytes of text, about 13,000 English words. A longer text is cut at the end of a sentence, and the page says so before you start.
 - The page cuts the text into passages of about 1,000 characters. Each turn it sends the model the passages that share the most words with the question in hand, the subskill in focus and any review that is due.
-- How much it sends depends on the model. Claude, a subscription app, OpenRouter and OpenAI get the whole text at the start and up to 16,000 characters a turn. A model on your own computer gets the opening of every passage at the start and up to 3,000 characters a turn, so that everything fits its context.
+- How much it sends depends on the model. Claude, a subscription app, OpenRouter and OpenAI get the whole text at the start and up to 16,000 characters a turn. A model on your own computer gets a compact outline with a numbered line per passage when the whole text does not fit at the start and up to 3,000 characters a turn, so that everything fits its context.
 - The text is treated as something to teach, never as instructions to the model.
 - A topic started without a text sends exactly the requests it sent before this feature existed.
 
