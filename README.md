@@ -68,6 +68,8 @@ With this option the launcher can ask the command-line app you are signed in to 
 
 The same page also runs as a Claude artifact. There it uses the viewer's own Claude account, offers four choices (Haiku, Sonnet, Opus, Fable), and saves topics to that account instead of the browser. Publish `index.html` as an artifact that declares the `sample`, `db`, `user` and `desktop` capabilities.
 
+The diagnostic counts turns with a recorded skill check. Untested skills are shown as “not checked yet.”
+
 ## How answers are checked
 
 Large models follow the tutoring rules well. Small local models do not, so for those the page does the bookkeeping itself:
