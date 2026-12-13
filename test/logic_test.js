@@ -46,9 +46,9 @@ assert.strictEqual(c.subskills.length, 2);
 assert.deepStrictEqual(out.changes, { s1: { from: 0, to: 3 }, s2: { from: 0, to: 5 } });
 assert.strictEqual(c.subskills[0].passes, 0); assert.deepStrictEqual(c.subskills[0].recent, ["p"]);
 assert.strictEqual(c.phase, "teaching"); assert.deepStrictEqual(c.notes, ["Confuses ROWS and RANGE"]);
-out = L.commitTurn(c, "ans2", "Q3?", { checked: [{ id: "s1", result: "pass" }, { id: "s1", result: "partial" }], phase: "nonsense", focus: "nope" }, t0 + 2000);
+out = L.commitTurn(c, "ans2", "Q3?", { checked: [{ id: "s1", result: "pass" }, { id: "s1", result: "pass" }], phase: "nonsense", focus: "nope" }, t0 + 2000);
 c = out.course;
-assert.strictEqual(c.subskills[0].passes, 1); assert.deepStrictEqual(c.subskills[0].recent, ["p", "p", "h"]);
+assert.strictEqual(c.subskills[0].passes, 1); assert.deepStrictEqual(c.subskills[0].recent, ["p", "p"]);
 assert.strictEqual(c.phase, "teaching"); assert.strictEqual(c.focus, "s1"); assert.deepStrictEqual(out.changes, {});
 // garbage update is harmless
 out = L.commitTurn(c, "a", "q", null, t0 + 3000); assert.strictEqual(out.course.turn, 4);
@@ -167,17 +167,35 @@ assert.deepStrictEqual(L.applyVerdict(cold0(), null, "correct"), { checked: [{ i
 assert.deepStrictEqual(L.applyVerdict(c, null, "none"), {});
 // levels are earned: one step, and only with two passes since the level last changed (s1 has 1, this answer makes 2)
 assert.strictEqual(c.target, 4);
-assert.deepStrictEqual(L.applyVerdict(c, { levels: { s1: 5 } }, "correct"), { levels: { s1: 4 }, checked: [{ id: "s1", result: "pass" }], phase: "assessment" }, "one step; every subskill is then at the target, so the assessment starts");
-// the page makes an earned step the model forgot, moves the focus on, and starts the assessment when nothing is left
-assert.deepStrictEqual(L.applyVerdict(c, null, "correct"), { checked: [{ id: "s1", result: "pass" }], levels: { s1: 4 }, phase: "assessment" });
-const three = L.clone(c); three.subskills.push({ id: "s3", name: "C", level: 1, passes: 0, recent: [], lastTurn: null, lastAt: null });
-assert.deepStrictEqual(L.applyVerdict(three, null, "correct"), { checked: [{ id: "s1", result: "pass" }], levels: { s1: 4 }, focus: "s3" }, "focus moves to the next subskill below target");
-assert.deepStrictEqual(L.applyVerdict(three, { focus: "s3" }, "correct"), { focus: "s3", checked: [{ id: "s1", result: "pass" }], levels: { s1: 4 } }, "the model's own valid focus is kept");
-assert.deepStrictEqual(L.applyVerdict(three, null, "partly"), { checked: [{ id: "s1", result: "partial" }] }, "no step on a partial answer");
-const atFour = L.clone(three); atFour.target = 5; atFour.subskills[0].level = 4; atFour.subskills[0].passes = 1;
-assert.deepStrictEqual(L.applyVerdict(atFour, null, "correct"), { checked: [{ id: "s1", result: "pass" }] }, "level 5 needs three passes");
-atFour.subskills[0].passes = 2;
-assert.deepStrictEqual(L.applyVerdict(atFour, null, "correct"), { checked: [{ id: "s1", result: "pass" }], levels: { s1: 5 }, focus: "s3" });
+const three = L.clone(c); three.subskills.push({ id:"s3", name:"C", level:1, passes:0, recent:[], lastTurn:null, lastAt:null });
+const qualified = {id:"s1",result:"pass",unprompted:true,reasoned:true};
+for (const verdict of ["correct", null]) {
+  const app = L.clone(c);
+  const duplicate = {checked:[qualified,qualified],levels:{s1:5}};
+  assert.deepStrictEqual(L.applyVerdict(app, duplicate, verdict).levels, {}, "no predeclared application");
+  const posed = L.commitTurn(app, "first answer", "What if only water evaporates?", {next_task:{skill:"s1",kind:"application"}}, t0).course;
+  const ready = L.normalize(L.serialize(posed));
+  const answer = "Salt remains while the water decreases.";
+  const aligned = L.applyVerdict(ready, duplicate, verdict, answer);
+  assert.strictEqual(aligned.checked.length, 1);
+  assert.strictEqual(aligned.levels.s1, 4);
+  const promoted = L.commitTurn(ready, answer, "Next?", aligned, t0).course;
+  assert.strictEqual(promoted.subskills[0].evidence.answer, answer);
+  assert.strictEqual(L.normalize(L.serialize(promoted)).subskills[0].evidence.question, "What if only water evaporates?");
+  assert.ok(!promoted.nextTask);
+  const withNext = L.clone(ready);
+  withNext.subskills.push({id:"later",name:"Another skill",level:1,passes:0,recent:[]});
+  assert.strictEqual(L.applyVerdict(withNext, duplicate, verdict).focus, "later");
+  assert.strictEqual(L.applyVerdict(ready, duplicate, verdict).phase, "assessment");
+  assert.deepStrictEqual(L.applyVerdict(ready, {checked:[{...qualified,reasoned:false}],levels:{s1:4}}, verdict).levels, {});
+  assert.deepStrictEqual(L.applyVerdict(ready, {checked:[{...qualified,unprompted:false}],levels:{s1:4}}, verdict).levels, {});
+  const high = L.clone(ready); high.target = 5; high.subskills[0].level = 4; high.subskills[0].passes = 1; high.nextTask.kind = "teachback";
+  assert.deepStrictEqual(L.applyVerdict(high, duplicate, verdict).levels, {}, "one answer counts once, even when a level was requested");
+  high.subskills[0].passes = 2;
+  assert.strictEqual(L.applyVerdict(high, duplicate, verdict).levels.s1, 5);
+  assert.ok(!L.commitTurn(ready, "hint", "Different?", {next_task:ready.nextTask}, t0).course.nextTask);
+  assert.ok(!L.commitTurn(ready, "go", "What if only water evaporates?", {next_task:ready.nextTask}, t0).course.nextTask);
+}
 rm = L.buildInput(three, "ans", t0, { verdict: true }).pop().content;
 assert.ok(/Work on subskill s1 \(.+\), now at level 3 of 4\./.test(rm) && /Do not open with praise/.test(rm) && /Never ask a question you have already asked/.test(rm));
 const assess = L.clone(three); assess.phase = "assessment";
@@ -187,7 +205,7 @@ const cold = L.clone(c); cold.subskills[0].passes = 0;
 assert.deepStrictEqual(L.applyVerdict(cold, { levels: { s1: 4 } }, "correct"), { levels: {}, checked: [{ id: "s1", result: "pass" }] }, "first pass does not raise");
 // replies without a verdict (Claude) are left exactly as they are
 const same = { checked: [{ id: "s1", result: "pass" }], levels: { s1: 5 } };
-assert.strictEqual(L.applyVerdict(c, same, null), same); assert.strictEqual(L.applyVerdict(c, null, null), null);
+assert.deepStrictEqual(L.applyVerdict(c, same, null).levels, {}); assert.strictEqual(L.applyVerdict(c, null, null), null);
 // diagnostic: the subskill a wrong answer tested is held back, the others are still placed
 const diag2 = L.commitTurn(fresh, "Teach me", "Q1?", { subskills: [{ id: "s1", name: "A" }, { id: "s2", name: "B" }, { id: "s3", name: "C" }], phase: "diagnostic", focus: "s1" }, t0).course;
 assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 2, s2: 3, s3: 1 }, checked: [{ id: "s3", result: "pass" }], phase: "teaching" }, "wrong"),
@@ -267,8 +285,8 @@ for (const m of ["Can we go a bit slower please?", "Harder", "just tell me", "Ye
 for (const m of ["P(A|B) = P(B|A) x P(A) / P(B)", "It partitions the rows.", "42", "No, because the base rate matters.", "Yes because P(B) is in the denominator and it changes the result a lot"]) assert.strictEqual(L.plainCase(m), null, m);
 assert.deepStrictEqual(L.applyVerdict(c, { levels: { s1: 4 } }, "correct", "Can we go a bit slower please?"), { levels: {} }, "a question is not a pass");
 assert.deepStrictEqual(L.applyVerdict(c, { checked: [{ id: "s1", result: "pass" }] }, "correct", "I don't know"), { checked: [{ id: "s1", result: "fail" }] });
-assert.deepStrictEqual(L.applyVerdict(c, { levels: { s1: 4 } }, "correct", "It partitions the rows."), { levels: { s1: 4 }, checked: [{ id: "s1", result: "pass" }], phase: "assessment" });
-assert.strictEqual(L.applyVerdict(c, same, null, "ok"), same, "no verdict (Claude): untouched whatever the text");
+assert.deepStrictEqual(L.applyVerdict(c, { levels: { s1: 4 } }, "correct", "It partitions the rows."), { levels: {}, checked: [{ id: "s1", result: "pass" }] });
+assert.deepStrictEqual(L.applyVerdict(c, same, null, "ok").levels, {});
 // 13. grading first: a short request of its own, and a reminder that carries the grade
 const gq = L.buildGradeRequest(c, "It partitions the rows.")[0].content;
 assert.ok(gq.includes("Topic: " + c.topic) && gq.includes("It partitions the rows.") && gq.includes(c.log[c.log.length - 1].t.slice(0, 40)) && /"verdict"/.test(gq) && gq.length < 9000);

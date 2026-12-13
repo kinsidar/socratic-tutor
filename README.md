@@ -82,7 +82,7 @@ Large models follow the tutoring rules well. Small local models do not, so for t
 - Opening praise is removed, and LaTeX is turned into plain text.
 - With a text of your own, the page saves the supporting passage numbers when the question is asked and reuses them when grading. If the tutor omits them, the page selects from the passages it showed using the question and skill, and the tutor is reminded not to read the answer out of the text.
 
-Subscription models and Claude get the simpler protocol: one request a turn, and the model keeps the record.
+Subscription models and Claude use one request per turn. All connections use page-enforced promotion rules. Level 4 requires reasoning through a fresh application without a hint. Level 5 requires explaining why a plausible alternative fails. Expand a skill’s evidence to see the question and answer that earned its current level when available.
 
 Completion on every connection requires a passing assessment check for each skill and a separate passing problem combining skills. A single-skill topic ends with a new application. Assessment progress is saved with the topic.
 
