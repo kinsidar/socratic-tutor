@@ -78,7 +78,7 @@ Large models follow the tutoring rules well. Small local models do not, so for t
 - A level goes up only after two passes at that level (three for level 5).
 - The diagnostic can place you at level 3 at most.
 - Opening praise is removed, and LaTeX is turned into plain text.
-- With a text of your own, the grading request carries the passages the question was about, and the tutor is reminded not to read the answer out of the text.
+- With a text of your own, the page saves the supporting passage numbers when the question is asked and reuses them when grading. If the tutor omits them, the page selects from the passages it showed using the question and skill, and the tutor is reminded not to read the answer out of the text.
 
 Subscription models and Claude get the simpler protocol: one request a turn, and the model keeps the record.
 
