@@ -20,7 +20,7 @@ cd socratic-tutor
 node serve.js
 ```
 
-The launcher opens `http://localhost:4747`. Choose a model under **Connect a model**, then name a topic.
+The launcher opens `http://localhost:4747`. Under **Connect a model**, choose how you want to connect, select your service, then name a topic.
 
 On a Mac you can start it without a terminal: double-click **Start Tutor.command** in the folder. A Terminal window opens and runs the launcher; keep it open while you use the tutor and close it to stop. **Start Tutor with subscriptions.command** does the same with subscriptions switched on. If the tutor is already running, either file just opens the page. If the folder came from a download, macOS may ask you to confirm the first time.
 
@@ -85,6 +85,7 @@ Subscription models and Claude get the simpler protocol: one request a turn, and
 ## Your data
 
 - Topics are kept in your browser. **Export topics** saves them to a file and **Import topics** loads them back.
+- Unfinished setup and answer drafts stay in the current tab. When session storage is available, reloading the tab restores them.
 - A text you paste is stored with its topic, in the same place, and is sent to the model you connected.
 - An API key is stored by the browser and sent only to the address you entered, through the launcher.
 - The launcher listens on this computer only, serves only the page, and forwards only model-list and chat requests.
@@ -96,6 +97,8 @@ npm test
 ```
 
 This runs three scripts: the page's logic, the launcher, and the subscription routes. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
+
+With Chrome or Chromium installed, set `CHROME_BIN` to its executable and run `npm run test:ui` for the offline browser checks. They cover setup recovery, per-topic drafts, connection choices, resuming a lesson, goal counts, and the phone skill map.
 
 `tools/` holds a builder for an offline preview of the Claude version and two probes for a real Ollama model:
 

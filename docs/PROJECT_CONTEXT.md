@@ -52,7 +52,7 @@ All of this was built between 8 and 12 December 2026 by the owner working with C
 ### Inside `index.html`
 
 - **`<script id="logic">`** defines `TutorLogic`: pure functions, no DOM and no network. Everything about prompts, parsing, marking and state lives here, which is why it can be tested under Node.
-- **The second `<script>`** is the UI: rendering, storage, connections, the turn loop (`send`), the desktop integration. The tests only check that it parses; it is exercised by hand in a browser.
+- **The second `<script>`** is the UI: rendering, storage, connections, the turn loop (`send`), the desktop integration. The optional offline Chromium suite exercises learner navigation and setup.
 
 ## 5. How a turn works
 
@@ -170,7 +170,7 @@ A subskill is due for review 1, 2, 5 or 10 days after it was last checked, for l
 4. **Passages are chosen by shared words.** A question phrased with none of the text's words falls back to the start of the text.
 5. **No code or maths rendering.** Replies are shown as light Markdown; LaTeX is flattened to plain text.
 6. **Accessibility is thin.** New tutor replies are not announced to screen readers.
-7. **The UI script has no automated tests.** It is only checked for syntax.
+7. **Browser coverage is limited.** The offline Chromium suite checks draft recovery, navigation, connection choices, goal counts, and the phone map. It does not exercise a physical phone or a screen reader.
 8. **A page opened by double-click cannot reach a local model.** Ollama refuses a page whose origin is `null`. The page says so and points to the launcher.
 9. **Antigravity takes its prompt as a command-line argument**, which other programs running under the same account can see while the reply is written.
 10. **The subscription bridge does not run on Windows.**
