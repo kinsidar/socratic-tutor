@@ -80,7 +80,7 @@ Large models follow the tutoring rules well. Small local models do not, so for t
 - Opening praise is removed, and LaTeX is turned into plain text.
 - With a text of your own, the grading request carries the passages the question was about, and the tutor is reminded not to read the answer out of the text.
 
-Subscription models and Claude get the simpler protocol: one request a turn, and the model keeps the record.
+Subscription models and Claude use one request per turn. All connections use page-enforced promotion rules. Level 4 requires reasoning through a fresh application without a hint. Level 5 requires explaining why a plausible alternative fails. Expand a skill’s evidence to see the question and answer that earned its current level when available.
 
 ## Your data
 
