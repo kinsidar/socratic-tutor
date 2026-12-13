@@ -37,8 +37,11 @@ assert.deepStrictEqual(c.subskills.map(s => s.id), ["s1", "s2"]);
 assert.strictEqual(c.turn, 1); assert.strictEqual(c.log.length, 2); assert.strictEqual(c.focus, "s1");
 
 // 3. later subskills are ignored, levels clamp, changes reported, passes reset on change
-out = L.commitTurn(c, "ans", "Next?", { subskills: [{ id: "x", name: "nope" }], levels: { s1: 3, s2: 9, zz: 2 }, phase: "teaching", checked: [{ id: "s1", result: "pass" }, { id: "s2", result: "bogus" }], note: "Confuses ROWS and RANGE", covered: "Diagnostic done" }, t0 + 1000);
+out = L.commitTurn(c, "ans", "Next?", { subskills: [{ id: "x", name: "nope" }], levels: { s1: 3, s2: 9, zz: 2 }, phase: "teaching", checked: [{ id: "s1", result: "pass" }, { id: "s2", result: "pass" }], note: "Confuses ROWS and RANGE", covered: "Diagnostic done" }, t0 + 1000);
 c = out.course;
+assert.strictEqual(c.phase, "diagnostic", "one answer cannot finish diagnosis");
+c.phase = "teaching"; // independent fixture for the teaching and spacing checks below
+delete c.diagnosticAttempts;
 assert.strictEqual(c.subskills.length, 2);
 assert.deepStrictEqual(out.changes, { s1: { from: 0, to: 3 }, s2: { from: 0, to: 5 } });
 assert.strictEqual(c.subskills[0].passes, 0); assert.deepStrictEqual(c.subskills[0].recent, ["p"]);
@@ -110,7 +113,7 @@ rm = L.buildInput(c, "an answer", t0).pop().content;
 assert.ok(/one question per message/.test(rm) && /Do not repeat the subskills list/.test(rm) && !/diagnostic/.test(rm), "teaching reminder");
 const diag = L.commitTurn(fresh, "Teach me", "Q1?", { subskills: [{ id: "s1", name: "A" }], phase: "diagnostic" }, t0).course;
 rm = L.buildInput(diag, "ans", t0).pop().content;
-assert.ok(/have asked 1 of its 3-5 questions/.test(rm) && /teach nothing/.test(rm), "diagnostic reminder counts questions");
+assert.ok(/0 checked answers/.test(rm) && /Teach nothing/.test(rm), "diagnostic reminder counts questions");
 assert.ok(rm.includes(L.MARK));
 assert.deepStrictEqual(L.mergeUpdates({ subskills: [], phase: "diagnostic", focus: null, covered: "kept", note: "" }, { subskills: [{ id: "s1", name: "A" }], covered: "", focus: "s1", phase: "teaching" }),
   { subskills: [{ id: "s1", name: "A" }], focus: "s1", phase: "diagnostic", covered: "kept" });
@@ -150,7 +153,7 @@ assert.ok(strictIn[0].content.includes("EVALUATION: BE STRICT") && !strictIn[0].
 assert.ok(plainIn[0].content.startsWith(L.RULES) && !/VERDICT|MESSAGE>>>/.test(plainIn[0].content + plainIn[plainIn.length - 1].content), "Claude's prompt has no verdict or message marker");
 rm = L.buildInput(fresh, "Teach me", t0, { verdict: true }).pop().content;
 assert.ok(/VERDICT: none/.test(rm) && /must list "subskills"/.test(rm) && rm.indexOf(L.MARK) < rm.indexOf(L.MSG), "strict opening");
-assert.ok(/have asked 1 of its 3-5/.test(L.buildInput(diag, "ans", t0, { verdict: true }).pop().content));
+assert.ok(/0 checked answers/.test(L.buildInput(diag, "ans", t0, { verdict: true }).pop().content));
 function cold0() { const x = L.clone(c); x.subskills[0].passes = 0; return x; }
 // record held to the verdict. c is in the teaching phase: s1 at level 3 with 1 pass, s2 at level 5, focus s1
 assert.strictEqual(c.focus, "s1"); assert.strictEqual(c.subskills[0].level, 3); assert.strictEqual(c.subskills[0].passes, 1);
@@ -190,9 +193,9 @@ const diag2 = L.commitTurn(fresh, "Teach me", "Q1?", { subskills: [{ id: "s1", n
 assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 2, s2: 3, s3: 1 }, checked: [{ id: "s3", result: "pass" }], phase: "teaching" }, "wrong"),
   { levels: { s2: 3 }, checked: [{ id: "s3", result: "fail" }], phase: "teaching" });
 assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 2, s2: 3 } }, "none"), { levels: { s1: 2, s2: 3 } }, "placement after a non-answer stands");
-assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 4, s2: 3, s3: 5 } }, "correct"), { levels: { s1: 3, s2: 3, s3: 3 } }, "diagnostic placement stops at level 3, and no check is invented there");
+assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 4, s2: 3, s3: 5 } }, "correct"), { levels: { s1: 3, s2: 3, s3: 3 }, checked:[{id:"s1",result:"pass"}] }, "diagnostic placement stops at level 3, and no check is invented there");
 const placed = L.clone(diag2); placed.subskills[0].level = 3;
-assert.deepStrictEqual(L.applyVerdict(placed, { levels: { s1: 5, s2: 1 } }, "correct"), { levels: { s2: 1 } });
+assert.deepStrictEqual(L.applyVerdict(placed, { levels: { s1: 5, s2: 1 } }, "correct"), { levels: { s2: 1 }, checked:[{id:"s1",result:"pass"}] });
 assert.deepStrictEqual(L.applyVerdict(c, { checked: { id: "s1", result: "pass" } }, "wrong"), { checked: [{ id: "s1", result: "fail" }] }, "a single check written as an object");
 // streaming, {} then the real object: the second object is never shown as the message
 for (const part of ['VERDICT: correct\n<<<STATE>>>\n{}\n{', 'VERDICT: correct\n<<<STATE>>>\n{}\n{\n "checked": [{"id":"s1"', 'VERDICT: correct\n{\n "che', 'VERDICT: correct\n```json\n{"focus":'])
@@ -217,11 +220,16 @@ assert.ok(/judged the learner's message as: wrong/.test(L.buildStateRequest(c, "
 assert.ok(!/judged/.test(L.buildStateRequest(c, "a", "b", t0, null)[0].content));
 // 11. a diagnostic that runs long is closed: first by the reminder, then by the app
 let dg = diag2;
-for (let i = 0; i < 4; i++) dg = L.commitTurn(dg, "a", "Q?", {}, t0).course;
-assert.strictEqual(dg.turn, 5); assert.strictEqual(dg.phase, "diagnostic");
-assert.ok(/The diagnostic is over/.test(L.buildInput(dg, "a", t0).pop().content) && /the diagnostic is over/.test(L.buildInput(dg, "a", t0, { verdict: true }).pop().content) && /It must set every subskill's starting level/.test(L.buildInput(dg, "a", t0, { verdict: true }).pop().content));
-dg = L.commitTurn(dg, "a", "Q?", {}, t0).course; assert.strictEqual(dg.phase, "diagnostic", "one more turn for the model to close it");
-dg = L.commitTurn(dg, "a", "Q?", {}, t0).course; assert.strictEqual(dg.phase, "teaching", "then the app moves on");
+for (let i = 0; i < 6; i++) dg = L.commitTurn(dg, "hint", "Q?", {checked:[{id:"s1",result:"pass"}],levels:{s1:3},phase:"teaching"}, t0).course;
+assert.strictEqual(dg.phase, "diagnostic"); assert.strictEqual(dg.diagnosticAttempts, 0);
+for (let i = 0; i < 4; i++) dg = L.commitTurn(dg, "answer", "Q?", {checked:[{id:"s1",result:"pass"}]}, t0).course;
+assert.strictEqual(L.normalize(L.serialize(dg)).diagnosticAttempts, 4);
+assert.ok(L.buildInput(dg, "a", t0).pop().content.includes("fifth substantive answer"));
+dg = L.commitTurn(dg, "answer", "Q?", {checked:[{id:"s1",result:"pass"}],levels:{s1:2,s2:3}}, t0).course;
+assert.strictEqual(dg.phase, "teaching"); assert.strictEqual(dg.subskills[1].level, 0);
+assert.strictEqual(dg.subskills[1].lastTurn, null);
+assert.strictEqual(L.skillLabel(dg.subskills[1]), "not checked yet");
+assert.strictEqual(L.skillLabel({level:0,recent:["f"]}), "unaware");
 // the same note twice is kept once
 let nt = L.commitTurn(c, "a", "q", { note: "Mixes up P(A|B) and P(B|A)." }, t0).course;
 nt = L.commitTurn(nt, "a", "q", { note: "mixes up P(A|B) and P(B|A)." }, t0).course;

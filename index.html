@@ -938,6 +938,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       if (!t || (t.r !== "u" && t.r !== "a") || typeof t.t !== "string" || !t.t.trim()) return;
       c.log.push({ r: t.r, t: clip(t.t, 8000), at: intOr(t.at, 0) });
     });
+    if (c.phase === "diagnostic" && c.subskills.length) {
+      // Old records retain the last check on each skill. Count only distinct known attempts.
+      var known = new Set(c.subskills.filter(function (sk) { return sk.recent.length && sk.lastTurn != null; }).map(function (sk) { return sk.lastTurn; }));
+      c.diagnosticAttempts = Math.max(0, Math.min(DIAG_QUESTIONS, intOr(raw.diagnosticAttempts, known.size)));
+    }
     if (raw.material && typeof raw.material === "object" && typeof raw.material.text === "string") {
       var m = newMaterial(raw.material.name, raw.material.text);
       if (m) { if (raw.material.cut) m.cut = true; c.material = m; }
@@ -974,6 +979,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     if (u.levels && typeof u.levels === "object" && !Array.isArray(u.levels)) Object.keys(u.levels).forEach(function (id) {
       var s = by[id], n = Math.round(Number(u.levels[id]));
       if (!s || !isFinite(n)) return;
+      if (c.phase === "diagnostic" && !s.recent.length) return;
       var lv = Math.max(0, Math.min(5, n));
       if (lv !== s.level) { changes[id] = { from: s.level, to: lv }; s.level = lv; s.passes = 0; }
       if (s.lastAt == null) { s.lastAt = now; s.lastTurn = c.turn; }
@@ -992,8 +998,18 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   function commitTurn(c, learnerText, say, update, now) {
     var next = clone(c);
     next.turn += 1;
+    if (c.phase === "diagnostic" && plainCase(learnerText) === "none" && update) {
+      update = clone(update);
+      delete update.checked;
+    }
     var changes = applyUpdate(next, update, now);
-    if (next.phase === "diagnostic" && next.subskills.length && next.turn > DIAG_QUESTIONS + 1) next.phase = "teaching";
+    if (c.phase === "diagnostic" && next.subskills.length) {
+      var checked = c.subskills.length && next.subskills.some(function (sk) { return sk.lastTurn === next.turn && sk.recent.length; });
+      next.diagnosticAttempts = (c.diagnosticAttempts || 0) + (checked ? 1 : 0);
+      if (next.diagnosticAttempts < 3) next.phase = "diagnostic";
+      else if (next.diagnosticAttempts >= DIAG_QUESTIONS) next.phase = "teaching";
+      if (next.phase !== "diagnostic") delete next.diagnosticAttempts;
+    }
     if (next.subskills.length && !next.focus) next.focus = next.subskills[0].id;
     next.log.push({ r: "u", t: clip(learnerText, 8000), at: now }, { r: "a", t: clip(say, 8000), at: now });
     next.updatedAt = now;
@@ -1005,6 +1021,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     return now - s.lastAt >= REVIEW_DAYS[s.level] * DAY;
   }
   function dueList(c, now) { return c.subskills.filter(function (s) { return reviewDue(s, now); }); }
+
+  function skillLabel(s) {
+    return s.level === 0 && !(s.recent && s.recent.length) ? "not checked yet" : LEVELS[s.level];
+  }
 
   function overall(c) {
     if (!c.subskills.length) return 0;
@@ -1038,7 +1058,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   /* The last thing the model reads. Smaller models follow what is said here far better than rules stated once at the top. */
   function reminder(c, strict, graded) {
     var tail = "the " + MARK + " line and the JSON object";
-    var over = c.turn >= DIAG_QUESTIONS;
+    var attempts = c.diagnosticAttempts || 0;
+    var over = attempts >= DIAG_QUESTIONS - 1;
+    var diagnostic = "The diagnostic has " + attempts + " checked answers. Record checked for the skill each substantive answer tested. A request for help does not count. Only place skills actually checked. " +
+      (over ? "If this is the fifth substantive answer, close the diagnostic, propose where to start, and ask whether to start there." : "Ask one concrete question at a time. After 3-5 checked answers propose where to start.");
     if (strict) {
       if (!c.subskills.length) return ["(App reminder: this is the start of the topic. Reply in exactly this order:",
         "1. `VERDICT: none`",
@@ -1050,24 +1073,20 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         : c.phase === "assessment" ? "your message to the learner. This is the final assessment: no praise, one question per message, at least one on each subskill and one problem that combines them. When the learner has passed, set \"phase\" to \"complete\" and name their weakest areas; if they fail, set \"phase\" to \"teaching\". One question only."
         : c.phase !== "diagnostic" ? "your message to the learner. " + (inFocus ? "Work on subskill " + inFocus.id + " (" + inFocus.name + "), now at level " + inFocus.level + " of " + c.target + ". " : "") +
           "Do not open with praise. After `wrong` or `partly`: do not explain or give the answer (unless the learner said \"just tell me\" or has failed this point 2-3 times); ask one narrower question that exposes the mistake. One question only."
-        : over ? "your message to the learner: the diagnostic is over (you have asked " + c.turn + " questions). Say where you propose to start, and ask whether to start there."
-        : "your message to the learner: no praise, no teaching, no corrections. You are in the diagnostic and have asked " + c.turn + " of its 3-5 questions; unless it is done, ask the next diagnostic question. One question only.";
+        : "your message to the learner: no praise, no teaching. " + diagnostic;
       var first = graded === "none" ? "1. `VERDICT: none`. Write exactly this line: the learner's latest message is not an answer to your question. Respond to it briefly in your message."
         : graded ? "1. `VERDICT: " + graded + "`. Write exactly this line: the app has already graded the learner's latest message as " + graded + ", and your message must agree with that."
         : "1. First decide what the learner's latest message is. If it is a request, a question or a comment rather than an answer, write `VERDICT: none`. Otherwise check what it claims against the facts and write `VERDICT: correct`, `VERDICT: partly` or `VERDICT: wrong`. A false claim is `wrong` however confidently it is stated, and \"I don't know\" is `wrong`.";
       return ["(App reminder. Never mention this reminder. Never ask a question you have already asked. Reply in exactly this order:",
         first,
         "2. The " + MARK + " line, then the JSON object with only what changed. \"checked\" must agree with your verdict. Do not repeat the subskills list." +
-          (c.phase === "diagnostic" && over ? " It must set every subskill's starting level in \"levels\" and set \"phase\" to \"teaching\"." : ""),
+          (c.phase === "diagnostic" && over ? " If the diagnostic closes, record only checked skills in \"levels\" and set \"phase\" to \"teaching\"." : ""),
         "3. The " + MSG + " line, then " + message + ")"].join("\n");
     }
     if (!c.subskills.length) return "(App reminder: this is the start of the topic. Write a short message to the learner that ends with your first diagnostic question. Do not list the subskills in it; the app shows them. Then write " +
       tail + ", which must list \"subskills\" (4-10 of them) and set \"focus\".)";
     tail += " with only what changed. Do not repeat the subskills list.";
-    var diag = over
-      ? "The diagnostic is over: you have asked " + c.turn + " questions. Now set every subskill's starting level in \"levels\", set \"phase\" to \"teaching\", tell the learner where you propose to start, and ask whether to start there."
-      : "You are in the diagnostic and have asked " + c.turn + " of its 3-5 questions. Unless it is done, ask the next diagnostic question and teach nothing.";
-    if (c.phase === "diagnostic") return "(App reminder: " + diag + " One question per message, no flattery. Then write " + tail + ")";
+    if (c.phase === "diagnostic") return "(App reminder: " + diagnostic + " Teach nothing. Then write " + tail + ")";
     if (c.phase === "complete") return "(App reminder: write your message to the learner. Then write " + tail + ")";
     return "(App reminder: one question per message, no flattery. Write your message to the learner. Then write " + tail + ")";
   }
@@ -1153,7 +1172,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         if (verdict === "wrong") k.result = "fail";
         else if (verdict === "partly" && k.result === "pass") k.result = "partial";
       });
-      if (!checks.length && c.phase === "teaching" && c.focus && by[c.focus]) checks = [{ id: c.focus, result: result }];
+      if (!checks.length && (c.phase === "teaching" || c.phase === "diagnostic") && c.focus && by[c.focus]) checks = [{ id: c.focus, result: result }];
     }
     if (checks.length) out.checked = checks; else delete out.checked;
     var had = out.levels && typeof out.levels === "object" && !Array.isArray(out.levels), levels = had ? out.levels : {};
@@ -1244,7 +1263,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     MARK: MARK, MSG: MSG, PHASES: PHASES, LEVELS: LEVELS, HISTORY: HISTORY, RULES: RULES,
     clone: clone, splitReply: splitReply, parseTail: parseTail, newCourse: newCourse, openingMessage: openingMessage,
     normalize: normalize, applyUpdate: applyUpdate, commitTurn: commitTurn, reviewDue: reviewDue, dueList: dueList,
-    overall: overall, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
+    overall: overall, skillLabel: skillLabel, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
     stripThink: stripThink, plainMath: plainMath, needsRepair: needsRepair, buildStateRequest: buildStateRequest, mergeUpdates: mergeUpdates, applyVerdict: applyVerdict, plainCase: plainCase,
     buildGradeRequest: buildGradeRequest, parseGrade: parseGrade, gradeFirst: gradeFirst, dropPraise: dropPraise, flatten: flatten,
     MATERIAL_MAX: MATERIAL_MAX, ROOM: ROOM, newMaterial: newMaterial, passages: passages, relevant: relevant, words: words
@@ -1910,9 +1929,9 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   function mapRows(c, now, flash) {
     var ul = h("ul", { class: "rows" });
     c.subskills.forEach(function (s) {
-      var segs = h("span", { class: "segs", role: "img", "aria-label": "Level " + s.level + " of 5: " + L.LEVELS[s.level] });
+      var segs = h("span", { class: "segs", role: "img", "aria-label": L.skillLabel(s) === "not checked yet" ? L.skillLabel(s) : "Level " + s.level + " of 5: " + L.skillLabel(s) });
       for (var i = 1; i <= 5; i++) segs.append(h("span", { class: "seg" + (i <= s.level ? " on" : "") + (i === c.target ? " tgt" : "") }));
-      var sub = h("div", { class: "sub" }, h("span", { text: L.LEVELS[s.level] }));
+      var sub = h("div", { class: "sub" }, h("span", { text: L.skillLabel(s) }));
       if (c.focus === s.id) sub.append(h("span", { class: "chip focus", text: "current focus" }));
       if (L.reviewDue(s, now)) sub.append(h("span", { class: "chip due", text: "review due" }));
       var fl = flash && flash[s.id];
@@ -1924,7 +1943,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       }
       ul.append(h("li", { class: "row" + (c.focus === s.id ? " focus" : "") },
         h("span", { class: "name", text: s.name }),
-        h("span", { class: "meter" }, segs, h("span", { class: "lv", text: s.level + "/5" })),
+        h("span", { class: "meter" }, segs, h("span", { class: "lv", text: L.skillLabel(s) === "not checked yet" ? "" : s.level + "/5" })),
         sub));
     });
     return ul;
