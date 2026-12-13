@@ -402,6 +402,8 @@ for (const keep of ["It costs $5 and $7.", "Between $10k and $20k a year", "$5-$
   const restored = L.normalize(L.serialize(saved));
   assert.deepStrictEqual(restored.questionSources, [cited]);
   for (const answer of ["A fracture.", "Dunting.", "Three parts feldspar."]) {
+    const single = L.buildInput(restored, answer, t0)[0].content.split("Use only these reference passages")[1];
+    assert.ok(single.includes("[passage " + cited + " of " + ps.length + "]") && single.includes("dunting"));
     assert.strictEqual(block(L.buildGradeRequest(restored, answer, "small")[0].content), "[passage " + cited + " of " + ps.length + "]\n" + ps[cited - 1]);
   }
   delete restored.questionSources;
