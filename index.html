@@ -1164,9 +1164,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     var t = String(text || "").trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
     if (!t) return null;
     if (/^(i )?(do not|don't|dont) know\b[\s.!]*$/.test(t) || /^(no idea|not sure|idk)[\s.!]*$/.test(t)) return "wrong";
-    if (/\?\s*$/.test(t)) return "none";
+    if (/^(why|why does that matter|how so)\?$/.test(t)) return "none";
+    if (/^(can|could|would) (we|you) (go (a bit )?(slower|faster)|give me a hint|repeat (that|the question))( please)?\??$/.test(t)) return "none";
     if (/^(harder|easier|just tell me|tell me|skip|hint|give me a hint)[\s.!]*$/.test(t)) return "none";
-    if (t.split(/\s+/).length <= 5 && /^(yes|yeah|yep|ok|okay|sure|thanks|thank you|got it|go ahead|continue|next|ready|let's|lets|start)\b/.test(t)) return "none";
+    if (/^(ok|okay|thanks|thank you|got it|go ahead|continue|next|ready|yes,? start there)[.!]*$/.test(t)) return "none";
     return null;
   }
 
@@ -1264,6 +1265,9 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     msgs.push({ role: "user", content: clip(learnerText, 6000) + "\n\n" + reminder(c, strict, strict && VERDICTS[opts.graded] ? opts.graded : null) +
       (!c.material ? "" : !c.subskills.length ? "\n(App reminder: take the subskills from the learner's material, not from the subject at large.)"
         : strict ? "\n(App reminder: unless the learner said \"just tell me\" or has failed this point 2-3 times, your message must not state or quote what the material says about the point in question. Ask, so that the learner recalls it.)" : "") });
+    if (/\b(is that (right|correct)|did I get that right)\?\s*$/i.test(learnerText)) {
+      msgs[msgs.length - 1].content += "\n(App reminder: address the learner's request for confirmation directly before continuing.)";
+    }
     return msgs;
   }
 
