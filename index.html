@@ -925,22 +925,23 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     };
     (Array.isArray(raw.subskills) ? raw.subskills : []).slice(0, 10).forEach(function (s) {
       if (!s || typeof s !== "object" || !s.id || !s.name) return;
-      c.subskills.push({
+      var skill = {
         id: clip(s.id, 16), name: clip(s.name, 70),
         level: Math.max(0, Math.min(5, intOr(s.level, 0))),
         passes: Math.max(0, intOr(s.passes, 0)),
         recent: (Array.isArray(s.recent) ? s.recent : []).filter(function (r) { return r === "p" || r === "h" || r === "f"; }).slice(-5),
         lastTurn: s.lastTurn == null ? null : intOr(s.lastTurn, null),
         lastAt: s.lastAt == null ? null : intOr(s.lastAt, null)
-      });
-      if (s.evidence && typeof s.evidence.answer === "string" && typeof s.evidence.question === "string" && s.evidence.level === c.subskills[c.subskills.length - 1].level) {
-        c.subskills[c.subskills.length - 1].evidence = {level: s.evidence.level, question: clip(s.evidence.question, 400), answer: clip(s.evidence.answer, 600)};
+      };
+      if (s.evidence && typeof s.evidence.answer === "string" && typeof s.evidence.question === "string" && s.evidence.level === skill.level) {
+        skill.evidence = {level: s.evidence.level, question: clip(s.evidence.question, 400), answer: clip(s.evidence.answer, 600)};
       }
+      c.subskills.push(skill);
     });
-    var task = nextTask(raw.nextTask, c.subskills);
-    if (task) c.nextTask = task;
     if (raw.focus != null && c.subskills.some(function (s) { return s.id === String(raw.focus); })) c.focus = String(raw.focus);
     (Array.isArray(raw.notes) ? raw.notes : []).slice(-12).forEach(function (n) { if (typeof n === "string" && n.trim()) c.notes.push(clip(n.trim(), 240)); });
+    var task = nextTask(raw.nextTask, c.subskills);
+    if (task) c.nextTask = task;
     (Array.isArray(raw.log) ? raw.log : []).forEach(function (t) {
       if (!t || (t.r !== "u" && t.r !== "a") || typeof t.t !== "string" || !t.t.trim()) return;
       c.log.push({ r: t.r, t: clip(t.t, 8000), at: intOr(t.at, 0) });
@@ -1178,10 +1179,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
        not by placement), and a wrong answer cannot raise the subskill it tested. */
   function applyVerdict(c, update, verdict, learnerText) {
     if (!verdict && !update) return update;
-    var separateVerdict = !!verdict;
     if (!verdict) {
       var marks = uniqueChecks(update.checked);
-      verdict = marks.some(function (k) { return k.result === "pass"; }) ? "correct" : marks.some(function (k) { return k.result === "partial"; }) ? "partly" : marks.length ? "wrong" : "none";
+      if (marks.some(function (k) { return k.result === "pass"; })) verdict = "correct";
+      else if (marks.some(function (k) { return k.result === "partial"; })) verdict = "partly";
+      else verdict = marks.length ? "wrong" : "none";
     }
     verdict = plainCase(learnerText) || verdict;
     var out = update && typeof update === "object" && !Array.isArray(update) ? clone(update) : {};
@@ -1194,7 +1196,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         if (verdict === "wrong") k.result = "fail";
         else if (verdict === "partly" && k.result === "pass") k.result = "partial";
       });
-      if (separateVerdict && !checks.length && c.phase === "teaching" && c.focus && by[c.focus]) checks = [{ id: c.focus, result: result }];
+      if (!checks.length && c.phase === "teaching" && c.focus && by[c.focus]) checks = [{ id: c.focus, result: result }];
     }
     if (checks.length) out.checked = checks; else delete out.checked;
     var had = out.levels && typeof out.levels === "object" && !Array.isArray(out.levels), levels = had ? out.levels : {};
@@ -1266,7 +1268,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       msgs.push({ role: t.r === "a" ? "assistant" : "user", content: clip(t.t, 3000) });
     });
     msgs.push({ role: "user", content: clip(learnerText, 6000) + "\n\n" + reminder(c, strict, strict && VERDICTS[opts.graded] ? opts.graded : null) +
-      (c.phase === "teaching" ? "\n(For the NEW question, include next_task:{skill,kind} in STATE when asking for an unaided application in an unfamiliar case (kind: application), or an explanation of why a plausible alternative fails (kind: teachback). Omit it for hints and repetitions. For the PREVIOUS question, add reasoned:true and unprompted:true to a passing check only when the learner independently showed their reasoning. Words, examples and calculations all count.)" : "") +
+      (c.phase === "teaching" ? "\n(At level 3 ask the learner to apply the idea in a fresh case and explain their prediction. At level 4 ask them to explain why a plausible alternative fails. For the NEW question include next_task in STATE, for example {\"skill\":\"s1\",\"kind\":\"application\"} or use kind \"teachback\" for the latter challenge. Omit it for hints and repetitions. For the PREVIOUS question, add reasoned:true and unprompted:true to a passing check only when the learner independently showed their reasoning. Words, examples and calculations all count.)" : "") +
       (!c.material ? "" : !c.subskills.length ? "\n(App reminder: take the subskills from the learner's material, not from the subject at large.)"
         : strict ? "\n(App reminder: unless the learner said \"just tell me\" or has failed this point 2-3 times, your message must not state or quote what the material says about the point in question. Ask, so that the learner recalls it.)" : "") });
     return msgs;
