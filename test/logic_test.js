@@ -453,6 +453,10 @@ assert.equal(queue[0].topic, "older");
 assert.equal(L.plainCase(L.reviewCommand(queue[0].skill)), "none");
 assert.equal(L.applyVerdict(diag2, {checked:[{id:"s1",result:"pass"}],levels:{s1:5,s2:4}}, null, "answer").levels.s1, 3);
 // A planned question records its own skill. Previous answers keep their own marks.
+const ambiguous = L.applyVerdict(c, {checked:[{id:"s1",result:"pass"},{id:"s1",result:"fail"}],levels:{s1:null}}, null, "My answer");
+assert.deepEqual(ambiguous.checked, [{id:"s1",result:"fail"}]);
+assert.deepEqual(ambiguous.levels, {}, "a missing proposed level cannot demote a skill");
+assert.equal(L.gradeFirst({...c,phase:"complete",asked:"s1"}, "My review answer"), true);
 const plannedCourse = L.clone(three);
 plannedCourse.turn = 4;
 const plannedReview = L.nextTarget(plannedCourse, "answer", t0 + 12*DAY);

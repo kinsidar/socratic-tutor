@@ -1291,7 +1291,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     return v && typeof v.verdict === "string" ? VERDICTS[v.verdict.trim().toLowerCase()] || null : null;
   }
   /* Whether a turn is graded first: a connected model, a topic under way, and a message the page cannot classify itself. */
-  function gradeFirst(c, learnerText) { return c.subskills.length > 0 && c.phase !== "complete" && !plainCase(learnerText); }
+  function gradeFirst(c, learnerText) { return c.subskills.length > 0 && (c.phase !== "complete" || !!c.asked) && !plainCase(learnerText); }
 
   /* A small model opens with praise however it is told not to. Take a short opening cheer off the message, and where
      the answer was right say so plainly instead. */
@@ -1333,17 +1333,20 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   function applyVerdict(c, update, verdict, learnerText) {
     var out = update && typeof update === "object" ? clone(update) : {};
     verdict = plainCase(learnerText) || verdict;
-    if (helpRequest(learnerText) && !verdict) verdict = "none";
     if (c.session === "recall") verdict = "none";
     var result = { correct: "pass", partly: "partial", wrong: "fail" }[verdict];
-    var checks = [], seen = new Set(), skills = new Map(c.subskills.map(function (s) { return [s.id, s]; }));
+    var checks = [], skills = new Map(c.subskills.map(function (s) { return [s.id, s]; }));
+    var rank = {fail:0, partial:1, pass:2};
     var levels = {}, proposed = out.levels || {};
     var aided = helpRequest(lastLearner(c));
     if (verdict !== "none") checkList(out.checked).forEach(function (k) {
-      if (!k || (c.asked && k.id !== c.asked) || !skills.has(k.id) || seen.has(k.id) || !["pass", "partial", "fail"].includes(k.result)) return;
-      seen.add(k.id);
+      if (!k || (c.asked && k.id !== c.asked) || !skills.has(k.id) || !Object.hasOwn(rank, k.result)) return;
       if (result === "fail" || (result === "partial" && k.result === "pass")) k.result = result;
-      checks.push(k);
+      var prior = checks.find(function (x) { return x.id === k.id; });
+      if (prior) {
+        if (rank[k.result] < rank[prior.result]) prior.result = k.result;
+        if (k.unprompted === false) prior.unprompted = false;
+      } else checks.push(k);
     });
     if (!checks.length && (c.phase === "teaching" || c.asked) && result && skills.has(c.asked || c.focus)) checks.push({ id: c.asked || c.focus, result: result });
     checks.forEach(function (k) { if (aided && k.result === "pass") k.unprompted = false; });
@@ -1352,7 +1355,8 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     c.subskills.forEach(function (s) {
       var check = checks.find(function (k) { return k.id === s.id; });
       var pass = check && check.result === "pass" && check.unprompted !== false;
-      var want = Number(proposed[s.id]);
+      var raw = proposed[s.id];
+      var want = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
       if (c.phase === "diagnostic") {
         if (pass && want > s.level) levels[s.id] = Math.min(DIAG_TOP, Math.round(want));
       } else if (pass && s.level < c.target && s.passes + 1 >= passesNeeded(s)) {
