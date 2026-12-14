@@ -187,17 +187,18 @@ assert.ok(/final assessment/.test(L.buildInput(assess, "ans", t0, { verdict: tru
 assert.deepStrictEqual(L.applyVerdict(assess, null, "correct"), {}, "nothing is invented outside teaching");
 const cold = L.clone(c); cold.subskills[0].passes = 0;
 assert.deepStrictEqual(L.applyVerdict(cold, { levels: { s1: 4 } }, "correct"), { levels: {}, checked: [{ id: "s1", result: "pass" }] }, "first pass does not raise");
-// replies without a verdict (Claude) are left exactly as they are
+// The single-call protocol earns the same teaching steps.
 const same = { checked: [{ id: "s1", result: "pass" }], levels: { s1: 5 } };
-assert.strictEqual(L.applyVerdict(c, same, null), same); assert.strictEqual(L.applyVerdict(c, null, null), null);
+assert.deepStrictEqual(L.applyVerdict(c, same, null), L.applyVerdict(c, same, "correct"));
+assert.deepStrictEqual(L.applyVerdict(c, null, null), {});
 // diagnostic: the subskill a wrong answer tested is held back, the others are still placed
 const diag2 = L.commitTurn(fresh, "Teach me", "Q1?", { subskills: [{ id: "s1", name: "A" }, { id: "s2", name: "B" }, { id: "s3", name: "C" }], phase: "diagnostic", focus: "s1" }, t0).course;
 assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 2, s2: 3, s3: 1 }, checked: [{ id: "s3", result: "pass" }], phase: "teaching" }, "wrong"),
-  { levels: { s2: 3 }, checked: [{ id: "s3", result: "fail" }], phase: "teaching" });
-assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 2, s2: 3 } }, "none"), { levels: { s1: 2, s2: 3 } }, "placement after a non-answer stands");
-assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 4, s2: 3, s3: 5 } }, "correct"), { levels: { s1: 3, s2: 3, s3: 3 } }, "diagnostic placement stops at level 3, and no check is invented there");
+  { levels: {}, checked: [{ id: "s3", result: "fail" }], phase: "teaching" });
+assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 2, s2: 3 } }, "none"), { levels: {} }, "a non-answer cannot place a skill");
+assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 4, s2: 3, s3: 5 } }, "correct"), { levels: {} }, "diagnostic placement requires a checked skill");
 const placed = L.clone(diag2); placed.subskills[0].level = 3;
-assert.deepStrictEqual(L.applyVerdict(placed, { levels: { s1: 5, s2: 1 } }, "correct"), { levels: { s2: 1 } });
+assert.deepStrictEqual(L.applyVerdict(placed, { levels: { s1: 5, s2: 1 } }, "correct"), { levels: {} });
 assert.deepStrictEqual(L.applyVerdict(c, { checked: { id: "s1", result: "pass" } }, "wrong"), { checked: [{ id: "s1", result: "fail" }] }, "a single check written as an object");
 // streaming, {} then the real object: the second object is never shown as the message
 for (const part of ['VERDICT: correct\n<<<STATE>>>\n{}\n{', 'VERDICT: correct\n<<<STATE>>>\n{}\n{\n "checked": [{"id":"s1"', 'VERDICT: correct\n{\n "che', 'VERDICT: correct\n```json\n{"focus":'])
@@ -241,7 +242,7 @@ for (const m of ["P(A|B) = P(B|A) x P(A) / P(B)", "It partitions the rows.", "42
 assert.deepStrictEqual(L.applyVerdict(c, { levels: { s1: 4 } }, "correct", "Can we go a bit slower please?"), { levels: {} }, "a question is not a pass");
 assert.deepStrictEqual(L.applyVerdict(c, { checked: [{ id: "s1", result: "pass" }] }, "correct", "I don't know"), { checked: [{ id: "s1", result: "fail" }] });
 assert.deepStrictEqual(L.applyVerdict(c, { levels: { s1: 4 } }, "correct", "It partitions the rows."), { levels: { s1: 4 }, checked: [{ id: "s1", result: "pass" }], phase: "assessment" });
-assert.strictEqual(L.applyVerdict(c, same, null, "ok"), same, "no verdict (Claude): untouched whatever the text");
+assert.deepStrictEqual(L.applyVerdict(c, same, null, "ok"), {levels:{}}, "acknowledgement earns no credit");
 // 13. grading first: a short request of its own, and a reminder that carries the grade
 const gq = L.buildGradeRequest(c, "It partitions the rows.")[0].content;
 assert.ok(gq.includes("Topic: " + c.topic) && gq.includes("It partitions the rows.") && gq.includes(c.log[c.log.length - 1].t.slice(0, 40)) && /"verdict"/.test(gq) && gq.length < 9000);
@@ -420,4 +421,35 @@ for (const keep of ["It costs $5 and $7.", "Between $10k and $20k a year", "$5-$
   assert.ok(L.exportState(L.normalize(Object.assign(JSON.parse(JSON.stringify(taught)), { material: short }))).endsWith("Taught from the learner's own text (kiln-notes.md), which is not part of this block."));
   assert.ok(!L.exportState(c).includes("own text"));
 }
+// Run each marking protocol through a complete turn, including save/reload.
+for (const strict of [false, true]) {
+  let course = L.clone(cold);
+  function turn(text, result, when, extra = {}) {
+    const proposed = { checked: [{id:"s1", result}, {id:"s1", result}], levels:{s1:5}, ...extra };
+    const verdict = strict ? {pass:"correct", fail:"wrong"}[result] : null;
+    course = L.commitTurn(course, text, "Next question?", L.applyVerdict(course, proposed, verdict, text), when).course;
+    return course.subskills[0];
+  }
+  assert.equal(turn("My first answer", "pass", t0).level, 3);
+  assert.equal(turn("My wrong answer", "fail", t0).passes, 0);
+  assert.equal(turn("My second answer", "pass", t0).level, 3);
+  assert.equal(turn("Just tell me", "pass", t0, {phase:"complete"}).passes, 1);
+  assert.equal(turn("Repeating the explanation", "pass", t0).level, 3);
+  assert.equal(turn("A new example", "pass", t0).level, 4);
+  assert.equal(course.phase, "assessment");
+  course.phase = "complete";
+  const overdue = t0 + 12 * DAY;
+  const skill = turn("Answer from memory", "pass", overdue);
+  assert.equal(L.reviewAt(skill), overdue + 13 * DAY);
+  course = L.normalize(L.serialize(course));
+  assert.equal(L.reviewAt(course.subskills[0]), overdue + 13 * DAY);
+  const lapsed = turn("Wrong answer", "fail", overdue + 14 * DAY);
+  assert.equal(lapsed.level, 3);
+  assert.equal(course.phase, "teaching");
+  assert.equal(L.reviewAt(lapsed), overdue + 15 * DAY);
+}
+const queue = L.reviewQueue([c, {...c, id:"older", subskills:[{id:"old", level:4, lastAt:t0 - 30*DAY}]}], t0 + 3*DAY);
+assert.equal(queue[0].topic, "older");
+assert.equal(L.plainCase(L.reviewCommand(queue[0].skill)), "none");
+assert.equal(L.applyVerdict(diag2, {checked:[{id:"s1",result:"pass"}],levels:{s1:5,s2:4}}, null, "answer").levels.s1, 3);
 console.log("all logic checks passed; prompt bytes:", bytes, "rules chars:", L.RULES.length);

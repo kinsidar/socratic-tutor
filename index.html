@@ -576,6 +576,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   function newMaterial(name, text) {
     var t = tidy(text), cut = false;
     if (!t) return null;
+    if (/^start review of [^:]+:/.test(t) || t === "i'm back. review what is due before we continue.") return "none";
     if (utf8(t) > MATERIAL_MAX) {
       cut = true;
       t = prefix(t, MATERIAL_MAX);
@@ -959,6 +960,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         lastTurn: s.lastTurn == null ? null : intOr(s.lastTurn, null),
         lastAt: s.lastAt == null ? null : intOr(s.lastAt, null)
       });
+      if (Number.isInteger(s.ivl) && s.ivl >= 1 && s.ivl <= 60) c.subskills[c.subskills.length - 1].ivl = s.ivl;
     });
     if (raw.focus != null && c.subskills.some(function (s) { return s.id === String(raw.focus); })) c.focus = String(raw.focus);
     (Array.isArray(raw.notes) ? raw.notes : []).slice(-12).forEach(function (n) { if (typeof n === "string" && n.trim()) c.notes.push(clip(n.trim(), 240)); });
@@ -989,23 +991,33 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         c.subskills.push({ id: id, name: name, level: 0, passes: 0, recent: [], lastTurn: null, lastAt: null });
       });
     }
-    var by = {};
+    var by = Object.create(null), intervals = new Map();
     c.subskills.forEach(function (s) { by[s.id] = s; });
     checkList(u.checked).forEach(function (k) {
       if (!k || typeof k !== "object") return;
       var s = by[String(k.id)], code = { pass: "p", partial: "h", fail: "f" }[k.result];
       if (!s || !code) return;
       s.recent = s.recent.concat(code).slice(-5);
+      if (code === "p" && k.unprompted === false) return;
       if (code === "p") s.passes += 1;
+      if (code === "f") s.passes = 0;
+      if (reviewDue(s, now)) {
+        intervals.set(s.id, code === "p" ? Math.min(60, Math.ceil((s.ivl || REVIEW_DAYS[s.level]) * 2.5)) : 1);
+        if (code === "f") {
+          changes[s.id] = { from: s.level, to: Math.max(0, s.level - 1) };
+          s.level = changes[s.id].to;
+        }
+      }
       s.lastTurn = c.turn; s.lastAt = now;
     });
     if (u.levels && typeof u.levels === "object" && !Array.isArray(u.levels)) Object.keys(u.levels).forEach(function (id) {
       var s = by[id], n = Math.round(Number(u.levels[id]));
-      if (!s || !isFinite(n)) return;
+      if (!s || !isFinite(n) || changes[id]) return;
       var lv = Math.max(0, Math.min(5, n));
-      if (lv !== s.level) { changes[id] = { from: s.level, to: lv }; s.level = lv; s.passes = 0; }
+      if (lv !== s.level) { changes[id] = { from: s.level, to: lv }; s.level = lv; s.passes = 0; delete s.ivl; }
       if (s.lastAt == null) { s.lastAt = now; s.lastTurn = c.turn; }
     });
+    intervals.forEach(function (days, id) { by[id].ivl = days; });
     if (PHASES.indexOf(u.phase) >= 0) c.phase = u.phase;
     if (u.focus != null && by[String(u.focus)]) c.focus = String(u.focus);
     if (typeof u.note === "string" && u.note.trim()) {
@@ -1021,6 +1033,8 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     var next = clone(c);
     next.turn += 1;
     var changes = applyUpdate(next, update, now);
+    if ((next.phase === "complete" || next.phase === "assessment") &&
+        (!next.subskills.length || skillsAtGoal(next) !== next.subskills.length)) next.phase = "teaching";
     if (next.phase === "diagnostic" && next.subskills.length && next.turn > DIAG_QUESTIONS + 1) next.phase = "teaching";
     if (next.subskills.length && !next.focus) next.focus = next.subskills[0].id;
     next.log.push({ r: "u", t: clip(learnerText, 8000), at: now }, { r: "a", t: clip(say, 8000), at: now });
@@ -1028,11 +1042,26 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     return { course: next, changes: changes };
   }
 
-  function reviewDue(s, now) {
-    if (s.level < 2 || !s.lastAt) return false;
-    return now - s.lastAt >= REVIEW_DAYS[s.level] * DAY;
+  function reviewAt(s) {
+    var days = s.ivl || REVIEW_DAYS[s.level];
+    return s.lastAt != null && days ? s.lastAt + days * DAY : null;
   }
-  function dueList(c, now) { return c.subskills.filter(function (s) { return reviewDue(s, now); }); }
+  function reviewDue(s, now) {
+    var at = reviewAt(s);
+    return at != null && now >= at;
+  }
+  function dueList(c, now) {
+    return c.subskills.filter(function (s) { return reviewDue(s, now); })
+      .sort(function (a, b) { return reviewAt(a) - reviewAt(b); });
+  }
+  function reviewQueue(courses, now) {
+    var queue = [];
+    courses.forEach(function (c) {
+      dueList(c, now).forEach(function (skill) { queue.push({ topic: c.id, skill: skill }); });
+    });
+    return queue.sort(function (a, b) { return reviewAt(a.skill) - reviewAt(b.skill); });
+  }
+  function reviewCommand(s) { return "Start review of " + s.id + ": " + s.name; }
 
   function skillsAtGoal(c) {
     return c.subskills.filter(function (s) { return s.level >= c.target; }).length;
@@ -1156,63 +1185,62 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     return null;
   }
 
-  /* Hold a connected model's record to its own verdict, and keep the skill map moving when the model does not.
-     Replies without a verdict (Claude's) are returned untouched.
-     - A check cannot be better than the verdict, and a message that was not an answer is not a check.
-     - While teaching, a judged answer with no check logged is recorded against the subskill in focus.
-     - While teaching, a level rises one step at a time and only when earned: two passes since it last changed
-       (three for level 5). The page makes that step itself if the model forgets to, up to the target level.
-     - When the subskill in focus reaches the target the focus moves to the next one below it, and when none is
-       left the final assessment starts.
-     - In the diagnostic the tutor places levels itself, up to level 3 (levels 4 and 5 are reached by checked answers,
-       not by placement), and a wrong answer cannot raise the subskill it tested. */
+  function helpRequest(text) {
+    return /^(?:hint|give me a hint|(?:just )?tell me|explain(?: it)?|i (?:do not|don['\u2019]?t) know|idk|no idea)[.!\s]*$/i.test(String(text || "").trim());
+  }
+  function lastLearner(c) {
+    for (var i = c.log.length - 1; i >= 0; i--) if (c.log[i].r === "u") return c.log[i].t;
+    return "";
+  }
+  function passesNeeded(s) { return s.level >= 4 ? 3 : 2; }
+
+  // Both protocols supply checks. An explicit grade limits those checks; the
+  // page owns the independent-pass counter and every upward teaching step.
   function applyVerdict(c, update, verdict, learnerText) {
-    if (!verdict) return update;
+    var out = update && typeof update === "object" ? clone(update) : {};
     verdict = plainCase(learnerText) || verdict;
-    var out = update && typeof update === "object" && !Array.isArray(update) ? clone(update) : {};
-    var result = { correct: "pass", partly: "partial", wrong: "fail" }[verdict], by = {};
-    c.subskills.forEach(function (x) { by[x.id] = x; });
-    var checks = checkList(out.checked).filter(function (k) { return k && typeof k === "object" && by[String(k.id)]; });
-    if (!result) checks = [];
-    else {
-      checks.forEach(function (k) {
-        if (verdict === "wrong") k.result = "fail";
-        else if (verdict === "partly" && k.result === "pass") k.result = "partial";
-      });
-      if (!checks.length && c.phase === "teaching" && c.focus && by[c.focus]) checks = [{ id: c.focus, result: result }];
-    }
-    if (checks.length) out.checked = checks; else delete out.checked;
-    var had = out.levels && typeof out.levels === "object" && !Array.isArray(out.levels), levels = had ? out.levels : {};
-    var tested = {};
-    if (c.focus) tested[c.focus] = true;
-    checks.forEach(function (k) { tested[String(k.id)] = true; });
-    function passesNow(id) { return by[id].passes + checks.filter(function (k) { return String(k.id) === id && k.result === "pass"; }).length; }
-    Object.keys(levels).forEach(function (id) {
-      var sk = by[id], want = Math.round(Number(levels[id]));
-      if (!sk || !isFinite(want) || want <= sk.level) return;                    // lowering a level is always allowed
-      if (c.phase === "diagnostic") {
-        if ((verdict === "wrong" || verdict === "partly") && tested[id]) delete levels[id];
-        else if (want > DIAG_TOP) { if (sk.level >= DIAG_TOP) delete levels[id]; else levels[id] = DIAG_TOP; }
-        return;
-      }
-      if (verdict !== "correct" || passesNow(id) < 2) delete levels[id];
-      else levels[id] = sk.level + 1;
+    if (helpRequest(learnerText) && !verdict) verdict = "none";
+    var result = { correct: "pass", partly: "partial", wrong: "fail" }[verdict];
+    var checks = [], seen = new Set(), skills = new Map(c.subskills.map(function (s) { return [s.id, s]; }));
+    var levels = {}, proposed = out.levels || {};
+    var aided = helpRequest(lastLearner(c));
+    if (verdict !== "none") checkList(out.checked).forEach(function (k) {
+      if (!k || !skills.has(k.id) || seen.has(k.id) || !["pass", "partial", "fail"].includes(k.result)) return;
+      seen.add(k.id);
+      if (result === "fail" || (result === "partial" && k.result === "pass")) k.result = result;
+      checks.push(k);
     });
-    if (c.phase === "teaching") {
-      if (verdict === "correct") checks.forEach(function (k) {
-        var id = String(k.id), sk = by[id];
-        if (k.result !== "pass" || levels[id] != null || sk.level >= c.target) return;
-        if (passesNow(id) >= (sk.level >= 4 ? 3 : 2)) levels[id] = sk.level + 1;
-      });
-      if (out.phase == null || out.phase === "teaching") {
-        var levelOf = function (x) { var v = Math.round(Number(levels[x.id])); return levels[x.id] != null && isFinite(v) ? Math.max(0, Math.min(5, v)) : x.level; };
-        var below = c.subskills.filter(function (x) { return levelOf(x) < c.target; });
-        var focus = out.focus != null && by[String(out.focus)] ? String(out.focus) : c.focus;
-        if (!below.length) out.phase = "assessment";
-        else if (focus && by[focus] && levelOf(by[focus]) >= c.target) out.focus = below[0].id;
+    if (!checks.length && c.phase === "teaching" && result && skills.has(c.focus)) checks.push({ id: c.focus, result: result });
+    checks.forEach(function (k) { if (aided && k.result === "pass") k.unprompted = false; });
+    if (checks.length) out.checked = checks; else delete out.checked;
+
+    c.subskills.forEach(function (s) {
+      var check = checks.find(function (k) { return k.id === s.id; });
+      var pass = check && check.result === "pass" && check.unprompted !== false;
+      var want = Number(proposed[s.id]);
+      if (c.phase === "diagnostic") {
+        if (pass && want > s.level) levels[s.id] = Math.min(DIAG_TOP, Math.round(want));
+      } else if (pass && s.level < c.target && s.passes + 1 >= passesNeeded(s)) {
+        levels[s.id] = s.level + 1;
       }
+      if (verdict !== "none" && check && check.result !== "pass" && Number.isFinite(want) && want < s.level) {
+        levels[s.id] = Math.max(0, Math.round(want));
+      }
+    });
+    if (out.levels || Object.keys(levels).length) out.levels = levels;
+    if (!c.subskills.length) {
+      delete out.levels;
+      if (out.phase) out.phase = "diagnostic";
+      return out;
     }
-    if (had || Object.keys(levels).length) out.levels = levels;
+    var below = c.subskills.filter(function (s) { return (levels[s.id] == null ? s.level : levels[s.id]) < c.target; });
+    if (c.phase !== "diagnostic" && out.phase === "diagnostic") delete out.phase;
+    if (out.phase === "complete" && !(c.phase === "assessment" && checks.some(function (k) {
+      return k.result === "pass" && k.unprompted !== false;
+    }) && checks.every(function (k) { return k.result === "pass"; }))) delete out.phase;
+    if (below.length && (out.phase === "assessment" || out.phase === "complete")) delete out.phase;
+    if (c.phase === "teaching" && !below.length) out.phase = "assessment";
+    else if (c.phase === "teaching" && below.length && !below.some(function (s) { return s.id === (out.focus || c.focus); })) out.focus = below[0].id;
     return out;
   }
 
@@ -1269,7 +1297,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   root.TutorLogic = {
     MARK: MARK, MSG: MSG, PHASES: PHASES, LEVELS: LEVELS, HISTORY: HISTORY, RULES: RULES,
     clone: clone, splitReply: splitReply, parseTail: parseTail, newCourse: newCourse, openingMessage: openingMessage,
-    normalize: normalize, applyUpdate: applyUpdate, commitTurn: commitTurn, reviewDue: reviewDue, dueList: dueList,
+    normalize: normalize, applyUpdate: applyUpdate, commitTurn: commitTurn, reviewAt: reviewAt, reviewDue: reviewDue, dueList: dueList, reviewQueue: reviewQueue, reviewCommand: reviewCommand, passesNeeded: passesNeeded,
     skillsAtGoal: skillsAtGoal, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
     stripThink: stripThink, plainMath: plainMath, needsRepair: needsRepair, buildStateRequest: buildStateRequest, mergeUpdates: mergeUpdates, applyVerdict: applyVerdict, plainCase: plainCase,
     buildGradeRequest: buildGradeRequest, parseGrade: parseGrade, gradeFirst: gradeFirst, dropPraise: dropPraise, flatten: flatten,
