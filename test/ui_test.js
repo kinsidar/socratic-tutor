@@ -106,24 +106,35 @@ async function exercise(page, mock) {
   const saved = Object.values(topics).find(t => t.topic === "SQL");
   saved.target = 4; saved.phase = "complete"; saved.updatedAt = Date.now() + 1000;
   saved.subskills.forEach(s => { s.level = 4; s.lastAt = Date.now() - 12 * 86400000; });
+  const newest = Object.values(topics).find(t => t.topic === "French");
+  newest.updatedAt = saved.updatedAt + 1000;
   storage.setItem("socratic-tutor.topics.v1", JSON.stringify(topics));
   await load(mock);
   check(/^Review [1-9][0-9]* due$/.test(q("#resume-due").textContent), "Resume shows due reviews");
-  q("#resume-topic").click();
+  check(q("#resume-topic").textContent.includes("French"), "Latest lesson differs from the overdue one");
+  openTopic("SQL");
   check(q("#map-head .total").textContent === saved.subskills.length + " of " + saved.subskills.length + " skills at goal", "Completed topic shows the chosen goal");
+  check(!q(".material-view").open, "Source stays closed during recall");
+  choose(".tools select", "dark");
+  check(doc.documentElement.dataset.theme === "dark", "Appearance control selects dark");
+  check(q(".material-view pre").textContent.includes("Window functions keep the rows."), "Original source available in map");
+  q("#all-topics").click();
+  q("#resume-due").click();
+  await until(() => !q("#answer").disabled && q("#thread-in").innerText.includes("Start review of s1"), "One tap starts the selected review without grading navigation");
   frame.width = 1280;
   await until(() => q("#map-body").getClientRects().length && q(".talk").getClientRects().length, "Desktop retains both panes");
 
   // Two fresh page instances share only an in-memory stand-in for the Mac.
   page = page.replace("<head>", '<head><meta name="tutor-storage" content="shared">');
-  let rows = [], offline = false, failSave = false, calls = 0;
+  let rows = [], offline = false, failSave = false, forkSave = false, calls = 0;
   window.hostRequest = async (route, opts) => {
     check(opts.headers["X-Tutor-Client"] === "shared", "Shared client identifies its requests");
     if (route === "/__tutor/cli") {
       calls++;
       check(JSON.parse(opts.body).cli === "codex", "Use the Mac model");
       const state = { subskills: [{id:"s1",name:"Partitions"}], focus:"s1" };
-      const delta = "What is a partition?\n<<<STATE>>>\n" + JSON.stringify(state);
+      const say = calls >= 3 ? "First line\n\n" + "A long explanation with concrete examples. ".repeat(150) + "\n\nLast line?" : "What is a partition?";
+      const delta = say + "\n<<<STATE>>>\n" + JSON.stringify(state);
       return new Response(JSON.stringify({ delta }) + "\n" + JSON.stringify({done:true}) + "\n");
     }
     check(route === "/__tutor/topics", "Only expected shared routes");
@@ -131,6 +142,10 @@ async function exercise(page, mock) {
     if (!opts.body) return Response.json(rows);
     const change = JSON.parse(opts.body);
     const row = {version:"turn-" + calls, topic: change.topic};
+    if (forkSave) {
+      const copy = {version:row.version,topic:{...change.topic,id:"recovered-topic",topic:"Shared lesson (recovered copy)"}};
+      rows = [rows[0],copy]; return Response.json({...copy,original:rows[0]});
+    }
     rows = [row];
     return Response.json(row);
   };
@@ -140,6 +155,9 @@ async function exercise(page, mock) {
   q("#topic").value = "Shared lesson"; q("#start").click();
   await until(() => rows.length && q("#save").textContent.includes("Saved on your Mac"), "First device saves on Mac");
   await load(host);
+  check(!q("#course").hidden, "Standalone reopens its last lesson");
+  frame.contentWindow.history.back();
+  await until(() => !q("#home").hidden, "Browser Back returns to lessons");
   q("#resume-topic").click();
   check(q("#thread-in").innerText.includes("What is a partition?"), "Second page resumes the same question");
   const win = frame.contentWindow;
@@ -168,19 +186,34 @@ async function exercise(page, mock) {
   for (const [width,height] of [[375,667],[390,844]]) {
     frame.width = width; frame.height = height;
     await until(() => win.innerWidth === width, "Phone viewport resized");
+    const colors = new Set();
     for (const theme of ["light","dark"]) {
       doc.documentElement.dataset.theme = theme;
+      colors.add(win.getComputedStyle(doc.body).backgroundColor);
       check(doc.documentElement.scrollWidth <= width, "No horizontal overflow in " + theme);
       check(q("#send").getBoundingClientRect().height >= 44 && q("#map-toggle").getBoundingClientRect().height >= 44, "Phone tap targets");
       check(parseFloat(win.getComputedStyle(q("#material")).fontSize) >= 16, "Phone material font");
       check(!q(".under").getClientRects().length, "Shared model footer hidden");
     }
+    check(colors.size === 2, "Both phone palettes render");
   }
   const nativeMatch = win.matchMedia.bind(win);
   win.matchMedia = query => query === "(pointer: coarse)" ? {matches:true} : nativeMatch(query);
   q("#answer").value = "Two lines";
   check(q("#answer").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter",cancelable:true})), "Touch Return is a newline");
-  q("#answer").value = "";
+  q("#answer").dispatchEvent(new Event("input"));
+  check(Array.from(q("#quick").querySelectorAll("button")).every(b => b.disabled), "Help actions protect a typed answer");
+  forkSave = true;
+  check(!q("#answer").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter",ctrlKey:true,cancelable:true})), "Control-Enter sends on touch");
+  await until(() => calls === 3 && q("#talk-notice").textContent.includes("recovered copy"), "Concurrent edits explained in the lesson");
+  const long = Array.from(q("#thread-in").querySelectorAll(".msg.tutor")).pop();
+  check(long.offsetHeight > q("#thread").clientHeight && Math.abs(long.getBoundingClientRect().top - q("#thread").getBoundingClientRect().top) < 3,
+    "Long reply starts at its first line");
+  check(q("#announcement").textContent.startsWith("First line"), "Completed reply announced");
+  frame.height = 350;
+  await until(() => win.innerHeight === 350, "Keyboard-sized viewport");
+  q("#answer").focus();
+  check(q("#thread").clientHeight >= 130 && q("#send").getBoundingClientRect().bottom <= 350, "Question stays readable while typing: " + JSON.stringify([q("#thread").clientHeight, q("#send").getBoundingClientRect().bottom, doc.body.className, win.visualViewport.height, win.visualViewport.scale, doc.activeElement.id]));
   q("#answer").blur();
   rows = [];
   frame.contentWindow.dispatchEvent(new Event("focus"));

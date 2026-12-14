@@ -57,7 +57,7 @@ SOFTWARE.
   --accent-soft:#e2e9ff;
   --on-accent:#ffffff;
   --good:#17794a;
-  --warn:#a05e00;
+  --warn:#8f5100;
   --bad:#bf3328;
   --font-display:"Zilla Slab",Rockwell,"Roboto Slab",Georgia,serif;
   --font-body:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;
@@ -135,7 +135,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 .opt{text-transform:none;letter-spacing:0;font-family:var(--font-body)}
 .cover input[type="text"],.cover textarea{width:100%;border:0;border-bottom:1.5px solid var(--ink);border-radius:0;background:transparent;padding:4px 0 5px;font-size:17px;resize:vertical}
 .cover textarea{font-size:15.5px;min-height:2.6em}
-.cover input::placeholder,.cover textarea::placeholder,#answer::placeholder{color:var(--muted);opacity:.75}
+.cover input::placeholder,.cover textarea::placeholder,#answer::placeholder{color:var(--muted);opacity:1}
 .try{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;color:var(--muted)}
 .own{align-self:flex-start;font-size:14.5px}
 .cover #material{font-size:14.5px;min-height:6.5em;max-height:40vh}
@@ -305,7 +305,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   .returning .shelf{order:-1}
   .returning .start h1,.returning .lede,.returning .try{display:none}
   .bar,.composer,.map{padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right))}
-  .cover textarea,.cover #material,.connect input,.connect select,#answer{font-size:16px}
+  .cover input:not([type=radio]),.cover textarea,.cover #material,.connect input,.connect select,#answer{font-size:16px;min-height:44px}
   button,.pick,.btn,.link,.target label,.own,.tiers button,summary{min-height:44px;min-width:44px}
   .target label,.own{display:inline-flex;align-items:center}
   .map.shut{padding-block:0}
@@ -317,13 +317,22 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
 @media(max-width:820px) and (max-height:450px){
   .map.shut #map-head,.talk .under{display:none}
 }
+.material-view pre{max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.material-view summary,.scale summary{cursor:pointer}
+.tools select{font:inherit;background:var(--surface);color:var(--ink);min-height:44px;max-width:100%}
+#answer{border-color:var(--muted)}
 .feedback,.momentum{color:var(--muted);font-size:13px}
 .momentum{display:none}
+.at-goal .seg.on{background:var(--good)}
 .actions{position:relative}
 .actions summary{cursor:pointer;display:flex;align-items:center;padding-inline:10px;color:var(--accent)}
 .action-list{position:absolute;bottom:100%;left:0;background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:6px;min-width:138px;z-index:2;box-shadow:0 3px 12px #14213d26}
 .action-list button{display:block;width:100%;margin:2px 0;text-align:left}
 @media(max-width:820px){.map.shut .momentum{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media(max-width:820px) and (max-height:550px){
+  body:has(#answer:focus) :is(.bar,.map,#quick,.under){display:none}
+  #course:has(#answer:focus){grid-template-rows:minmax(0,1fr)}
+}
 </style>
 </head>
 <body>
@@ -617,6 +626,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   function newMaterial(name, text) {
     var t = tidy(text), cut = false;
     if (!t) return null;
+    if (/^(?:let(?:'s| us)|i want to|can we) (?:work on|practice|study|switch to)\b/i.test(t)) return "none";
     if (["wrap up", "warm up", "resume practice"].includes(t)) return "none";
     if (/^start review of [^:]+:/.test(t) || t === "i'm back. review what is due before we continue.") return "none";
     if (utf8(t) > MATERIAL_MAX) {
@@ -1088,6 +1098,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     delete next.asked; delete next.practice;
     if (planned && next.subskills.some(function (s) { return s.id === planned.id; })) {
       next.asked = planned.id;
+      next.focus = planned.id;
       if (planned.practice) next.practice = planned.practice;
     }
     if (learnerText === "Wrap up") next.session = "recall";
@@ -1095,6 +1106,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     else if (c.session === "rest" || learnerText === "Warm up") delete next.session;
     var answer = { r: "u", t: clip(learnerText, 8000), at: now };
     var feedback = checkList(update && update.checked).map(function (k) {
+      if (!k) return "";
       var s = next.subskills.find(function (sk) { return sk.id === k.id; });
       if (!s || !["pass","partial","fail"].includes(k.result)) return "";
       var label = k.result === "fail" ? "Not yet" : k.result === "partial" ? "Partly correct" :
@@ -1140,6 +1152,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     var explicit = skills.find(function (s) { return text === reviewCommand(s); });
     if (explicit) return { id: explicit.id, why: "review", practice: focus.id };
     if (c.phase !== "teaching") return null;
+    if (/^(?:let(?:'s| us)|i want to|can we) (?:work on|practice|study|switch to)\b/i.test(text)) return null;
     var current = c.asked || c.focus;
     if (helpRequest(text) || plainCase(text) === "wrong") return {id: current, why:"retry", practice:focus.id};
     var due = dueList(c, now).find(function (s) { return s.id !== current || !c.asked; });
@@ -1158,7 +1171,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     if (text === "Wrap up") return "End this session with one recall prompt. Ask for two or three ideas from memory, without listing them.";
     if (c.session === "recall" && !plainCase(text)) return "Close this session. Correct any omissions in the recall, update covered, and finish without another question.";
     if (text === "Warm up") return "Ask for one idea from last session from memory, without showing the summary.";
-    if (text === "Resume practice") return "Ask a fresh practice question. This is navigation, not an answer.";
+    if (text === "Resume practice" && !target) return "Ask a fresh practice question. This is navigation, not an answer.";
     if (!c.subskills.length) return "";
     var skill = c.subskills.find(function (s) { return s.id === (target ? target.id : c.focus); });
     var note = "Mark only what the previous question tested" + (c.asked ? " (" + c.asked + ")" : "") + ". ";
@@ -1299,13 +1312,14 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     var t = String(text || "").trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
     if (!t) return null;
     if (/^(i )?(do not|don't|dont) know\b[\s.!]*$/.test(t) || /^(no idea|not sure|idk)[\s.!]*$/.test(t)) return "wrong";
-    if (/\?\s*$/.test(t)) return "none";
+    if (helpRequest(t) || /\?\s*$/.test(t)) return "none";
     if (/^(harder|easier|just tell me|tell me|skip|hint|give me a hint)[\s.!]*$/.test(t)) return "none";
     if (t.split(/\s+/).length <= 5 && /^(yes|yeah|yep|ok|okay|sure|thanks|thank you|got it|go ahead|continue|next|ready|let's|lets|start)\b/.test(t)) return "none";
     return null;
   }
 
   function helpRequest(text) {
+    if (/^(?:(?:can|could) you |please |just )?(?:explain\b|(?:show|tell) me (?:how|why|the answer)\b|give me (?:a hint|an example)\b)/i.test(String(text || "").trim())) return true;
     return /^(?:hint|give me a hint|(?:just )?tell me|explain(?: it)?|i (?:do not|don['\u2019]?t) know|idk|no idea)[.!\s]*$/i.test(String(text || "").trim());
   }
   function lastLearner(c) {
@@ -1548,12 +1562,13 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
 
   /* ---------- Markdown, built as DOM nodes so Claude's text is never markup ---------- */
   function inline(s, parent) {
-    var re = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g, last = 0, m;
+    var re = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g, last = 0, m;
     while ((m = re.exec(s))) {
       if (m.index > last) parent.append(s.slice(last, m.index));
       var tok = m[0];
       if (tok.charAt(0) === "`") parent.append(h("code", { text: tok.slice(1, -1) }));
-      else parent.append(h("strong", { text: tok.slice(2, -2) }));
+      else if (tok.startsWith("**")) parent.append(h("strong", { text: tok.slice(2, -2) }));
+      else parent.append(h("em", {text:tok.slice(1,-1)}));
       last = m.index + tok.length;
     }
     if (last < s.length) parent.append(s.slice(last));
@@ -1701,7 +1716,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
         if (S.current === c.id) {
           S.current = copy.id; setView({topic:copy.id, map:S.mapOpen}, true); writeDraft("lastTopic", copy.id);
           S.lessonNotice = "Two devices answered this question. Both lessons are saved. You are in the recovered copy.";
-          rememberAnswer(copy); renderMap();
+          rememberAnswer(copy, true); renderMap();
         }
         S.backupNote = "Two devices changed this topic. Both versions are on the Mac.";
       }
@@ -2220,11 +2235,11 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       var segs = h("span", { class: "segs", role: "img", "aria-label": "Level " + s.level + " of 5: " + L.LEVELS[s.level] });
       for (var i = 1; i <= 5; i++) segs.append(h("span", { class: "seg" + (i <= s.level ? " on" : "") + (i === c.target ? " tgt" : "") }));
       var sub = h("div", { class: "sub" }, h("span", { text: L.LEVELS[s.level] }));
-      if (c.focus === s.id) sub.append(h("span", { class: "chip focus", text: "current focus" }));
+      if ((c.asked || c.focus) === s.id) sub.append(h("span", { class: "chip focus", text: "current focus" }));
       if (L.reviewDue(s, now)) sub.append(h("span", { class: "chip due", text: "review due" }));
       if (s.passes && s.level < c.target) sub.append(h("span", {text:s.passes + "/" + L.passesNeeded(s) + " passes"}));
       var at = L.reviewAt(s);
-      if (at != null) sub.append(h("span", {text: "Review " + new Date(at).toLocaleDateString(undefined, {month:"short",day:"numeric"})}));
+      if (now > 0 && at != null) sub.append(h("span", {text: "Review " + new Date(at).toLocaleDateString(undefined, {month:"short",day:"numeric"})}));
       var fl = flash && flash[s.id];
       if (fl) sub.append(h("span", { class: "chip " + (fl.to > fl.from ? "up" : "down"), text: (fl.to > fl.from ? "▲ " : "▼ ") + fl.from + " to " + fl.to }));
       if (s.recent && s.recent.length) {
@@ -2232,7 +2247,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
         s.recent.forEach(function (r) { marks.append(h("span", { class: r, text: r === "p" ? "✓" : r === "h" ? "~" : "✗" })); });
         sub.append(marks);
       }
-      ul.append(h("li", { class: "row" + (c.focus === s.id ? " focus" : "") },
+      ul.append(h("li", { class: "row" + ((c.asked || c.focus) === s.id ? " focus" : "") + (s.level >= c.target ? " at-goal" : "") },
         h("span", { class: "name", text: s.name }),
         h("span", { class: "meter" }, segs, h("span", { class: "lv", text: s.level + "/5" })),
         sub));
@@ -2330,8 +2345,12 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       kids.push(mapRows(c, now, S.flash));
       var legend = h("p", { class: "legend" });
       L.LEVELS.forEach(function (name, i) { legend.append(h("b", { text: String(i) }), " " + name + (i < 5 ? " · " : "")); });
-      kids.push(legend);
+      kids.push(h("details", {class:"scale"}, h("summary", {text:"Level scale"}), legend));
     }
+    if (c.material) kids.push(h("details", {class:"tools material-view"},
+      h("summary", {text:"Your material" + (c.material.name ? " \u00b7 " + c.material.name : "")}),
+      h("small", {text:wordCount(c.material) + (c.material.cut ? " (first part only)" : "")}),
+      h("pre", {text:c.material.text, tabindex:"0", "aria-label":"Source material"})));
     if (c.notes.length) {
       var ul = h("ul");
       c.notes.forEach(function (n) { ul.append(h("li", { text: n })); });
@@ -2347,7 +2366,13 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       else row.append(h("button", { class: "link", type: "button", text: "Delete topic", onclick: function () { S.confirmDelete = true; renderMap(); } }));
       tools.append(row, h("small", { text: "Copy progress gives a block you can paste into Claude Code or a chat that has the socratic-tutor skill, to carry on there." }));
       if (S.copyText) tools.append(h("textarea", { readonly: true, "aria-label": "Progress block to copy", id: "copybox", text: S.copyText }));
-      kids.push(tools);
+      var theme = h("select", {"aria-label":"Appearance"}, h("option", {value:"system",text:"Device appearance"}),
+        h("option", {value:"light",text:"Light"}), h("option", {value:"dark",text:"Dark"}));
+      theme.value = document.documentElement.dataset.theme || "system";
+      theme.addEventListener("change", function () {
+        setTheme(this.value); try { localStorage.setItem("socratic-tutor.appearance", this.value); } catch (e) {}
+      });
+      tools.append(theme); kids.push(tools);
     }
     body.replaceChildren.apply(body, kids);
   }
@@ -2355,6 +2380,8 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   function thinking() {
     var dots = h("span", { class: "thinking" }, "Thinking", h("i"), h("i"), h("i"));
     var waited = S.sentAt ? Date.now() - S.sentAt : 0;
+    if (SHARED && waited >= 8000) return h("span", {}, dots, h("span", {class:"waitnote",
+      text: waited < 90000 ? "Your Mac is preparing the reply." : "Still waiting for your Mac. You can stop and retry."}));
     if (S.via !== "endpoint" || waited < 20000) return dots;
     if (S.conn && S.conn.kind === "cli") return h("span", {}, dots, h("span", { class: "waitnote", text: waited < 90000
       ? "Still writing. A subscription app can take a while on a long answer."
@@ -2580,7 +2607,8 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       } };
     if (!outside) { opts.modelTier = TIER_OF[asked]; opts.model = MODELS[asked]; }
     // A connected model grades the answer first, in a short request of its own; the reply is then written to that grade.
-    var grade = c.session === "recall" ? Promise.resolve("none") : !strict || !c.subskills.length ? Promise.resolve(null)
+    var grade = !strict || !c.subskills.length ? Promise.resolve(null)
+      : c.session === "recall" ? Promise.resolve("none")
       : !L.gradeFirst(c, text) ? Promise.resolve(L.plainCase(text))
       : ask(L.buildGradeRequest(c, text, room), { signal: ctl.signal, json: true, temperature: 0, max: 150 }).then(
           function (r) { return L.parseGrade(r && r.text); },
@@ -2832,7 +2860,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     }).catch(function () { materialNote("That file is not plain text. Open it, copy the text and paste it here."); });
   }
 
-  // The form stays intact during the first question. Session storage also recovers it on reload.
+  // Read drafts from older tabs once; subsequent writes survive an app restart.
   function readDraft(key) {
     try { return localStorage.getItem("socratic-tutor.draft." + key) || sessionStorage.getItem("socratic-tutor.draft." + key); } catch (e) { return null; }
   }
@@ -2868,6 +2896,11 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   }
 
   /* ---------- Wiring ---------- */
+  function setTheme(value) {
+    if (value === "light" || value === "dark") document.documentElement.dataset.theme = value;
+    else delete document.documentElement.dataset.theme;
+  }
+  try { setTheme(localStorage.getItem("socratic-tutor.appearance")); } catch (e) {}
   document.body.classList.toggle("shared", SHARED);
   function fitViewport() {
     var view = window.visualViewport;
@@ -2877,6 +2910,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     document.body.classList.toggle("typing", narrow() && document.activeElement === $("#answer") && view.height < 550);
     if (cur() && wasNear) positionQuestion();
   }
+  window.addEventListener("resize", fitViewport);
   if (window.visualViewport) window.visualViewport.addEventListener("resize", fitViewport);
   $("#answer").addEventListener("focus", fitViewport);
   $("#answer").addEventListener("blur", function () { document.body.classList.remove("typing"); });

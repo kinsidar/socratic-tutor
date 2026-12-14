@@ -462,6 +462,8 @@ assert.ok(requestText.includes("Ask the NEXT question on " + plannedReview.id));
 const explicit = L.nextTarget(plannedCourse, L.reviewCommand(plannedCourse.subskills[1]), t0);
 const reviewed = L.commitTurn(plannedCourse, L.reviewCommand(plannedCourse.subskills[1]), "Remember?", {}, t0, explicit).course;
 assert.equal(L.normalize(L.serialize(reviewed)).asked, "s2");
+assert.equal(L.stateFor(reviewed,t0).focus, "s2", "passage selection and display follow the asked skill");
+assert.equal(L.nextTarget(plannedCourse, "Can we practice frames?", t0), null);
 assert.deepEqual(L.applyVerdict(reviewed, {checked:[{id:"s1",result:"pass"}]}, "wrong", "An answer").checked, [{id:"s2",result:"fail"}]);
 assert.equal(L.nextTarget(plannedCourse, "answer", t0).why, "mixed practice");
 assert.equal(L.nextTarget(plannedCourse, "Hint", t0).why, "retry");
