@@ -1,0 +1,22 @@
+{
+  "name": "Socratic Tutor",
+  "short_name": "Tutor",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#eef2f8",
+  "theme_color": "#14213d",
+  "icons": [
+    {
+      "src": "/icons/tutor-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/tutor-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

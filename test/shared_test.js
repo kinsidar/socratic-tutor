@@ -31,6 +31,14 @@ async function run() {
   assert.equal((await request("/__tutor/proxy")).status, 404);
   assert.equal((await request("/__tutor/cli", { cli: "other" })).status, 403);
   assert.match(await (await request("/")).text(), /name="tutor-storage" content="shared"/);
+  const manifest = await request("/manifest.webmanifest");
+  assert.equal(manifest.status, 200);
+  for (const route of ["/icons/tutor-180.png", ...manifest.json().icons.map(icon => icon.src)]) {
+    assert.equal((await request(route)).status, 200);
+    assert.equal((await request(route, null, {"Tailscale-User-Login":""})).status, 403);
+    assert.equal((await request(route, {})).status, 405);
+  }
+  assert.equal((await request("/icons/tutor-123.png")).status, 404);
   const topic = { id: "topic1", topic: "French", log: [{r:"u", t:"Practice please"}] };
   const change = {id: topic.id, previous: null, topic};
   const first = await (await request(api, change)).json();

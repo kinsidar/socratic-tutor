@@ -493,11 +493,21 @@ function handle(req, res) {
   }
   if (req.method !== "GET" && req.method !== "HEAD") return refuse(res, 405, "Method not allowed.");
   if (route === "/__tutor/info") return send(res, 200, "application/json; charset=utf-8", JSON.stringify({ launcher: true, app: "socratic-tutor", v: 2, subscriptions: BRIDGE ? found() : false }));
+  // Fixed install assets share the page's Host, identity and method checks.
+  if (route === "/manifest.webmanifest" || /^\/icons\/tutor-(180|192|512)\.png$/.test(route)) {
+    const type = route.endsWith(".png") ? "image/png" : "application/manifest+json";
+    return fs.readFile(path.join(__dirname, route.slice(1)), (err, data) => {
+      if (err) return refuse(res, 404, "Install asset unavailable.");
+      send(res, 200, type, req.method === "HEAD" ? "" : data);
+    });
+  }
   if (route === "/favicon.ico") return send(res, 204, "image/x-icon", "");
   if (route === "/" || route === "/index.html") {
     return fs.readFile(PAGE, function (err, data) {
       if (err) return send(res, 500, "text/plain; charset=utf-8", "index.html is missing. Keep it in the same folder as serve.js.");
-      send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : SHARED ? data.toString("utf8").replace("<head>", '<head><meta name="tutor-storage" content="shared">') : data, SHARED ? { "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY" } : { "Referrer-Policy": "no-referrer" });
+      const links = '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/tutor-180.png">';
+      const head = "<head>" + links + (SHARED ? '<meta name="tutor-storage" content="shared">' : "");
+      send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : data.toString("utf8").replace("<head>", head), SHARED ? { "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY" } : { "Referrer-Policy": "no-referrer" });
     });
   }
   refuse(res, 404, "Not found.");
