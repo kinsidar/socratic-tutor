@@ -2469,8 +2469,9 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     }
     var row = h("div", { class: "notice bad", role: "alert" }, h("span", { text: off && S.error !== "cancelled" ? (STANDALONE ? COPY_EP.off : COPY.off) : copy }));
     if (ready()) row.append(h("button", { class: "btn small", type: "button", text: "Try again", onclick: function () { var t = S.pending; send(t); } }));
-    if (c.log.length) row.append(h("button", { class: "btn small ghost", type: "button", text: "Edit my answer", onclick: function () {
-      var box = $("#answer"); box.value = S.pending || ""; S.pending = null; S.error = null; renderCourse(); grow(); box.focus();
+    var hasDraft = !!$("#answer").value;
+    if (c.log.length) row.append(h("button", { class: "btn small ghost", type: "button", text: hasDraft ? "Back to my draft" : "Edit my answer", onclick: function () {
+      var box = $("#answer"); box.value = box.value || S.pending || ""; S.pending = null; S.error = null; renderCourse(); grow(); box.focus();
     } }));
     if (!c.log.length) row.append(h("button", { class: "btn small ghost", type: "button", text: "Edit topic setup", onclick: menuNew }));
     return row;
@@ -2516,7 +2517,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   function guardChips() {
     var draft = !!$("#answer").value.trim();
     $("#quick").querySelectorAll("button").forEach(function (b) {
-      b.disabled = draft || S.busy || checkingSend || !ready() || S.pending != null || !cur().log.length;
+      b.disabled = (draft && b.textContent !== "Hint") || S.busy || checkingSend || !ready() || S.pending != null || !cur().log.length;
     });
   }
   function startReview(skill) {
@@ -2710,7 +2711,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
           $("#topic").value = ""; $("#background").value = ""; showMaterial(false);
           writeDraft("setup", "");
         }
-        $("#announcement").textContent = got.say;
+        $("#announcement").replaceChildren(md(got.say));
         S.pending = null;
         if (fromBox || readDraft("answer." + id) === text) rememberAnswer(out.course);
         S.flash = out.changes;

@@ -41,6 +41,8 @@ Install Tailscale from the App Store or Google Play. Open it, approve the VPN co
 
 The private HTTP address supports a home-screen shortcut. The Mac must be awake and reachable to generate replies or sync lessons. A secure origin such as HTTPS is required for browser PWA installability. This version has no service worker or offline lesson launch. When installing the host, keep `manifest.webmanifest` and the `icons/` directory beside `serve.js`. [Apple’s home-screen guide](https://support.apple.com/guide/iphone/bookmark-a-website-iph42ab2f3a7/ios) · [Chrome shortcut guide](https://support.google.com/chrome/answer/15085120) · [PWA installability](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)
 
+On phones and tablets that report touch as their primary input, Return inserts a new line, including on an attached keyboard. Tap **Send** or press **Command+Enter** or **Ctrl+Enter** to submit.
+
 ## Teach from your own text
 
 Under the subject, choose **Teach from your own notes or text** and paste the text, or load a `.txt` or `.md` file. The tutor then takes its subskills and questions from that text and marks your answers against it.
@@ -93,9 +95,9 @@ The model judges the content of an answer. The page records at most one check pe
 
 The Codex and Claude subscription paths and the Claude artifact use a single tutoring request, with one possible repair request for a missing record. Connected local and API models also receive a separate grading request for substantive answers. For existing topics, v2 changes the tutoring instructions for selecting the next question, giving hints and explaining feedback. The separate grading request retains its original wording.
 
-**Review N due** opens the most overdue skill across lessons. A successful due review lengthens its interval by a factor of 2.5, rounded up, up to 60 days. A lapse lowers the skill one level and schedules another attempt the next day. A drop below the goal reopens a completed lesson. The map shows scheduled dates and the conversation shows recorded checks.
+**Review N due** opens the most overdue skill across lessons. A successful due review lengthens its interval by a factor of 2.5, rounded up, up to 60 days. A wrong answer during a due review lowers the skill one level. Any wrong answer at a resulting level of 2 or higher schedules another attempt the next day. Levels 0 and 1 stay in ordinary practice. Scheduled reviews begin after the diagnostic. A drop below the goal reopens a completed lesson. The map shows scheduled dates and the conversation shows recorded checks.
 
-**Hint** starts with a cue. Repeated requests lead to a first step or a worked example. **More → Wrap up** asks what you remember. **Warm up** offers recall on return after 12 hours when there is no review due.
+You can ask for a **Hint** while writing and keep your draft. Hints start with a cue. Repeated requests lead to a first step or a worked example. **More → Wrap up** asks what you remember. **Warm up** offers recall on return after 12 hours when there is no review due.
 
 ## Your data
 

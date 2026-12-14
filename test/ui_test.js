@@ -126,14 +126,15 @@ async function exercise(page, mock) {
 
   // Two fresh page instances share only an in-memory stand-in for the Mac.
   page = page.replace("<head>", '<head><meta name="tutor-storage" content="shared">');
-  let rows = [], offline = false, failSave = false, forkSave = false, calls = 0;
+  let rows = [], offline = false, failSave = false, forkSave = false, failHint = false, calls = 0;
   window.hostRequest = async (route, opts) => {
     check(opts.headers["X-Tutor-Client"] === "shared", "Shared client identifies its requests");
     if (route === "/__tutor/cli") {
+      if (failHint) return new Response("", {status:503});
       calls++;
       check(JSON.parse(opts.body).cli === "codex", "Use the Mac model");
       const state = { subskills: [{id:"s1",name:"Partitions"}], focus:"s1" };
-      const say = calls >= 3 ? "First line\n\n" + "A long explanation with concrete examples. ".repeat(150) + "\n\nLast line?" : "What is a partition?";
+      const say = calls >= 3 ? "**First line** with `code`\n\n" + "A long explanation with concrete examples. ".repeat(150) + "\n\nLast line?" : "What is a partition?";
       const delta = say + "\n<<<STATE>>>\n" + JSON.stringify(state);
       return new Response(JSON.stringify({ delta }) + "\n" + JSON.stringify({done:true}) + "\n");
     }
@@ -222,14 +223,27 @@ async function exercise(page, mock) {
   q("#answer").value = "Two lines";
   check(q("#answer").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter",cancelable:true})), "Touch Return is a newline");
   q("#answer").dispatchEvent(new Event("input"));
-  check(Array.from(q("#quick").querySelectorAll("button")).every(b => b.disabled), "Help actions protect a typed answer");
+  const actions = Array.from(q("#quick").querySelectorAll("button"));
+  const hint = actions.find(b => b.textContent === "Hint");
+  check(!hint.disabled && actions.filter(b => b !== hint).every(b => b.disabled), "Only Hint is available with a draft");
+  failHint = true;
+  hint.click();
+  const draftButton = () => Array.from(q("#thread-in").querySelectorAll("button")).find(b => b.textContent === "Back to my draft");
+  await until(draftButton, "Failed hint offers a return to the draft");
+  draftButton().click();
+  check(q("#answer").value === "Two lines" && !q("#answer").disabled, "Failed hint preserves the partial answer");
+  failHint = false;
+  Array.from(q("#quick").querySelectorAll("button")).find(b => b.textContent === "Hint").click();
+  await until(() => calls === 3 && !q("#send").disabled && q("#save").textContent.includes("Saved on your Mac"), "Hint received");
+  check(q("#answer").value === "Two lines" && win.localStorage.getItem("socratic-tutor.draft.answer." + rows[0].topic.id) === "Two lines", "Hint preserves the typed draft");
+  check(rows[0].topic.log.at(-2).t === "Hint", "Only the hint request was submitted");
   forkSave = true;
   check(!q("#answer").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter",ctrlKey:true,cancelable:true})), "Control-Enter sends on touch");
-  await until(() => calls === 3 && q("#talk-notice").textContent.includes("recovered copy"), "Concurrent edits explained in the lesson");
+  await until(() => calls === 4 && q("#talk-notice").textContent.includes("recovered copy"), "Concurrent edits explained in the lesson");
   const long = Array.from(q("#thread-in").querySelectorAll(".msg.tutor")).pop();
   check(long.offsetHeight > q("#thread").clientHeight && Math.abs(long.getBoundingClientRect().top - q("#thread").getBoundingClientRect().top) < 3,
     "Long reply starts at its first line");
-  check(q("#announcement").textContent.startsWith("First line"), "Completed reply announced");
+  check(q("#announcement").textContent.startsWith("First line with code"), "Completed reply announced without Markdown delimiters");
   frame.height = 350;
   await until(() => win.innerHeight === 350, "Keyboard-sized viewport");
   q("#answer").focus();
