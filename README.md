@@ -32,6 +32,17 @@ Start the launcher with `--no-open --shared --subscriptions` and configure Tails
 
 The home screen refreshes from the Mac when the page regains focus and periodically while open. An answer being drafted keeps its original question. If two devices edit the same version, the Mac keeps the second edit as a recovered copy. Exported topics and backups of the data directory can be used to recover lessons.
 
+### Put the tutor on your phone
+
+Install Tailscale from the App Store or Google Play. Open it, approve the VPN configuration, and sign in with the same account as the host Mac. Connect, then open the full private tutor address, including its port, in the phone browser.
+
+- **iPhone:** In Safari, tap **Share → Add to Home Screen → Add**. Enable **Open as Web App** if Safari offers it.
+- **Android:** In Chrome, tap **⋮ → Install and create shortcut → Create shortcut → Add**. Some versions label the menu **Add to Home screen**.
+
+The private HTTP address supports a home-screen shortcut. The Mac must be awake and reachable to generate replies or sync lessons. A secure origin such as HTTPS is required for browser PWA installability. This version has no service worker or offline lesson launch. When installing the host, keep `manifest.webmanifest` and the `icons/` directory beside `serve.js`. [Apple’s home-screen guide](https://support.apple.com/guide/iphone/bookmark-a-website-iph42ab2f3a7/ios) · [Chrome shortcut guide](https://support.google.com/chrome/answer/15085120) · [PWA installability](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)
+
+On phones and tablets that report touch as their primary input, Return inserts a new line, including on an attached keyboard. Tap **Send** or press **Command+Enter** or **Ctrl+Enter** to submit.
+
 ## Teach from your own text
 
 Under the subject, choose **Teach from your own notes or text** and paste the text, or load a `.txt` or `.md` file. The tutor then takes its subskills and questions from that text and marks your answers against it.
@@ -42,6 +53,8 @@ Under the subject, choose **Teach from your own notes or text** and paste the te
 - How much it sends depends on the model. Claude, a subscription app, OpenRouter and OpenAI get the whole text at the start and up to 16,000 characters a turn. A model on your own computer gets the opening of every passage at the start and up to 3,000 characters a turn, so that everything fits its context.
 - The text is treated as something to teach, never as instructions to the model.
 - A topic started without a text sends exactly the requests it sent before this feature existed.
+
+If a lesson reports missing source text, import an older topic export containing that lesson's original text, or open **Skill map → Restore missing source text** and paste your original. Both paths keep the current conversation and progress.
 
 ## Models it can use
 
@@ -78,25 +91,21 @@ The same page also runs as a Claude artifact. There it uses the viewer's own Cla
 
 ## How answers are checked
 
-Large models follow the tutoring rules well. Small local models do not, so for those the page does the bookkeeping itself:
+The model judges the content of an answer. The page records at most one check per skill per answer. It caps demonstrated diagnostic placement at level 3. During teaching, two independent passes earn one level, or three for level 5. A wrong answer clears the pass count. Asking for a hint or repeating an explanation earns no independent pass.
 
-- Each answer is graded in a separate short request before the tutor replies.
-- A wrong answer can never be recorded as a pass, and "I don't know" counts as wrong.
-- A question or a comment from you is not counted as an answer.
-- A level goes up only after two passes at that level (three for level 5).
-- The diagnostic can place you at level 3 at most.
-- Opening praise is removed, and LaTeX is turned into plain text.
-- With a text of your own, the grading request carries the passages the question was about, and the tutor is reminded not to read the answer out of the text.
+The Codex and Claude subscription paths and the Claude artifact use a single tutoring request, with one possible repair request for a missing record. Connected local and API models also receive a separate grading request for substantive answers. For existing topics, v2 changes the tutoring instructions for selecting the next question, giving hints and explaining feedback. The separate grading request retains its original wording.
 
-Subscription models and Claude get the simpler protocol: one request a turn, and the model keeps the record.
+**Review N due** opens the most overdue skill across lessons. A successful due review lengthens its interval by a factor of 2.5, rounded up, up to 60 days. A wrong answer during a due review lowers the skill one level. Any wrong answer at a resulting level of 2 or higher schedules another attempt the next day. Levels 0 and 1 stay in ordinary practice. Scheduled reviews begin after the diagnostic. A drop below the goal reopens a completed lesson. The map shows scheduled dates and the conversation shows recorded checks.
+
+You can ask for a **Hint** while writing and keep your draft. Hints start with a cue. Repeated requests lead to a first step or a worked example. **More → Wrap up** asks what you remember. **Warm up** offers recall on return after 12 hours when there is no review due.
 
 ## Your data
 
-- Topics are kept in your browser. **Export topics** saves them to a file and **Import topics** loads them back.
-- Unfinished setup and answer drafts stay in the current tab. When session storage is available, reloading the tab restores them.
+- In ordinary standalone mode, topics are kept in your browser. **Export topics** saves them to a file and **Import topics** loads them back.
+- Setup and per-topic answer drafts use local browser storage when available. Drafts stay on the device where you type them. Finished shared turns save to the Mac.
 - A text you paste is stored with its topic, in the same place, and is sent to the model you connected.
 - An API key is stored by the browser and sent only to the address you entered, through the launcher.
-- The launcher listens on this computer only, serves only the page, and forwards only model-list and chat requests.
+- The launcher listens on this computer only, serves the page and its fixed install assets, and forwards only model-list and chat requests.
 
 ## Tests
 
@@ -106,14 +115,14 @@ npm test
 
 This runs the page logic, launcher, subscription bridge, and private hosting checks. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
 
-With Chrome or Chromium installed, set `CHROME_BIN` to its executable and run `npm run test:ui` for the offline browser checks. They cover setup recovery, per-topic drafts, connection choices, resuming a lesson, goal counts, and the phone skill map.
+With Chrome or Chromium installed, set `CHROME_BIN` to its executable and run `npm run test:ui` for the offline browser checks. They cover setup recovery, per-topic drafts, connection choices, resuming a lesson, the phone skill map, cross-device conflicts, offline typing, save retries, and question visibility at 375 × 667 and 390 × 844 in light and dark themes. These are simulated phone screens. Physical phone keyboards, home-screen installation and screen readers still need testing.
 
 `tools/` holds a builder for an offline preview of the Claude version and two probes for a real Ollama model:
 
 - `tools/real_model_probe.js` checks whether a model keeps the reply format.
 - `tools/grade_probe.js` gives a model 16 prepared answers about a made-up text and counts how many it marks as intended.
 
-`tools/same_requests.js` compares two versions of the page and proves that topics without a text still send the same requests.
+`tools/same_requests.js` compares two versions of the page and asserts equivalence across its fixtures. Use `--report` to count deliberate differences by category.
 
 [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) explains how the project works and what is known to be weak. [AGENTS.md](AGENTS.md) has the rules for AI agents that review or change the code.
 

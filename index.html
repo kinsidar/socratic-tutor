@@ -33,8 +33,12 @@ SOFTWARE.
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Socratic Tutor</title>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171f33" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Socratic Tutor">
 <meta name="claude:search" content="Socratic Tutor is a study app that teaches any topic by asking one question at a time. You name a topic, answer a short diagnostic, and a skill map of subskills rated 0 to 5 fills in as you prove what you know. Progress is saved between visits and reviews come due over days. Two panes in an exam blue-book style: the skill map beside the conversation. Similar to a quiz or flashcard tutor.">
 <!-- Installed as a desktop app, the page uses only calls that need no permission (icon, window size, menu, Dock badge). -->
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
@@ -53,7 +57,7 @@ SOFTWARE.
   --accent-soft:#e2e9ff;
   --on-accent:#ffffff;
   --good:#17794a;
-  --warn:#a05e00;
+  --warn:#8f5100;
   --bad:#bf3328;
   --font-display:"Zilla Slab",Rockwell,"Roboto Slab",Georgia,serif;
   --font-body:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;
@@ -131,7 +135,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 .opt{text-transform:none;letter-spacing:0;font-family:var(--font-body)}
 .cover input[type="text"],.cover textarea{width:100%;border:0;border-bottom:1.5px solid var(--ink);border-radius:0;background:transparent;padding:4px 0 5px;font-size:17px;resize:vertical}
 .cover textarea{font-size:15.5px;min-height:2.6em}
-.cover input::placeholder,.cover textarea::placeholder,#answer::placeholder{color:var(--muted);opacity:.75}
+.cover input::placeholder,.cover textarea::placeholder,#answer::placeholder{color:var(--muted);opacity:1}
 .try{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;color:var(--muted)}
 .own{align-self:flex-start;font-size:14.5px}
 .cover #material{font-size:14.5px;min-height:6.5em;max-height:40vh}
@@ -288,11 +292,52 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 @media (prefers-reduced-motion:reduce){
   .thinking i{animation:none;opacity:.6}
 }
+body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
+.bar{padding-top:max(8px,env(safe-area-inset-top))}
+.composer{padding-bottom:max(8px,env(safe-area-inset-bottom))}
+.shared .under{display:none}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#resume{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+#resume-due{white-space:nowrap}
+.body code{overflow-wrap:anywhere}
+#talk-notice .notice{margin:0;align-items:center;gap:8px;padding:0 10px}
+@media(max-width:820px){
+  .returning .shelf{order:-1}
+  .returning .start h1,.returning .lede,.returning .try{display:none}
+  .bar,.composer,.map{padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right))}
+  .cover input:not([type=radio]),.cover textarea,.cover #material,.connect input,.connect select,#answer{font-size:16px;min-height:44px}
+  button,.pick,.btn,.link,.target label,.own,.tiers button,summary{min-height:44px;min-width:44px}
+  .target label,.own{display:inline-flex;align-items:center}
+  .map.shut{padding-block:0}
+  .map.shut .map-top{margin:0}
+  .typing .bar,.typing .map,.typing #quick,.typing .under{display:none}
+  .typing #course{grid-template-rows:minmax(0,1fr)}
+  .typing #answer{max-height:24dvh}
+}
+@media(max-width:820px) and (max-height:450px){
+  .map.shut #map-head,.talk .under{display:none}
+}
+.material-view pre{max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.material-view summary,.scale summary{cursor:pointer}
+.tools select{font:inherit;background:var(--surface);color:var(--ink);min-height:44px;max-width:100%}
+#answer{border-color:var(--muted)}
+.feedback,.momentum{color:var(--muted);font-size:13px}
+.momentum{display:none}
+.at-goal .seg.on{background:var(--good)}
+.actions{position:relative}
+.actions summary{cursor:pointer;display:flex;align-items:center;padding-inline:10px;color:var(--accent)}
+.action-list{position:absolute;bottom:100%;left:0;background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:6px;min-width:138px;z-index:2;box-shadow:0 3px 12px #14213d26}
+.action-list button{display:block;width:100%;margin:2px 0;text-align:left}
+@media(max-width:820px){.map.shut .momentum{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media(max-width:820px) and (max-height:550px){
+  body:has(#answer:focus) :is(.bar,.map,#quick,.under){display:none}
+  #course:has(#answer:focus){grid-template-rows:minmax(0,1fr)}
+}
 </style>
 </head>
 <body>
 
-<claude-header class="bar">
+<claude-header class="bar" role="banner">
   <span class="brand"><span class="mark" aria-hidden="true">?</span>Socratic Tutor</span>
   <span class="save" id="save" role="status"></span>
 </claude-header>
@@ -302,7 +347,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     <div class="home-in">
       <div class="start">
         <h1>Learn it by being asked.</h1>
-        <p id="resume" hidden><button class="btn" id="resume-topic" type="button"></button> <span id="resume-due"></span></p>
+
         <p class="lede">Name a topic. The tutor finds out what you already know, then teaches with one question at a time. Levels are earned, never given.</p>
         <div id="home-notice"></div>
         <p class="conn-line" id="conn-line" hidden></p>
@@ -381,6 +426,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       </div>
       <div class="shelf">
         <h2>Your topics</h2>
+        <div id="resume" hidden>
+          <button class="btn" id="resume-topic" type="button"></button>
+          <button class="btn ghost" id="resume-due" type="button" hidden></button>
+        </div>
         <p class="shelf-sub" id="shelf-sub"></p>
         <div id="topics"></div>
         <div class="offer" id="app-offer"></div>
@@ -401,13 +450,14 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       <div class="map-body" id="map-body"></div>
     </aside>
     <div class="talk">
-      <div class="thread" id="thread"><div class="thread-in" id="thread-in" role="log"></div></div>
+      <div class="thread" id="thread"><div class="thread-in" id="thread-in"></div></div>
+      <div id="announcement" class="sr-only" aria-live="polite" aria-atomic="true"></div>
       <div class="composer">
         <div class="composer-in">
           <div id="talk-notice"></div>
           <div class="quick" id="quick"></div>
           <div class="entry">
-            <textarea id="answer" rows="2" placeholder="Type your answer" aria-label="Your answer"></textarea>
+            <textarea id="answer" enterkeyhint="enter" rows="2" placeholder="Type your answer" aria-label="Your answer"></textarea>
             <button class="btn" id="send" type="button">Send</button>
             <button class="btn ghost" id="stop" type="button" hidden>Stop</button>
           </div>
@@ -959,18 +1009,44 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         lastTurn: s.lastTurn == null ? null : intOr(s.lastTurn, null),
         lastAt: s.lastAt == null ? null : intOr(s.lastAt, null)
       });
+      if (s.level >= 2 && Number.isInteger(s.ivl) && s.ivl >= 1 && s.ivl <= 60) c.subskills[c.subskills.length - 1].ivl = s.ivl;
+    });
+    if (raw.session === "recall" || raw.session === "rest") c.session = raw.session;
+    ["asked", "practice"].forEach(function (field) {
+      if (c.subskills.some(function (s) { return s.id === raw[field]; })) c[field] = raw[field];
     });
     if (raw.focus != null && c.subskills.some(function (s) { return s.id === String(raw.focus); })) c.focus = String(raw.focus);
     (Array.isArray(raw.notes) ? raw.notes : []).slice(-12).forEach(function (n) { if (typeof n === "string" && n.trim()) c.notes.push(clip(n.trim(), 240)); });
     (Array.isArray(raw.log) ? raw.log : []).forEach(function (t) {
       if (!t || (t.r !== "u" && t.r !== "a") || typeof t.t !== "string" || !t.t.trim()) return;
-      c.log.push({ r: t.r, t: clip(t.t, 8000), at: intOr(t.at, 0) });
+      var entry = { r: t.r, t: clip(t.t, 8000), at: intOr(t.at, 0) };
+      if (t.r === "u" && typeof t.feedback === "string" && t.feedback) entry.feedback = clip(t.feedback, 700);
+      c.log.push(entry);
     });
     if (raw.material && typeof raw.material === "object" && typeof raw.material.text === "string") {
       var m = newMaterial(raw.material.name, raw.material.text);
       if (m) { if (raw.material.cut) m.cut = true; c.material = m; }
     }
+    if (!c.material) {
+      var first = c.log[0];
+      var startedWithSource = first && first.r === "u" && first.t === openingMessage(Object.assign({}, c, {material:true}));
+      if (raw.material === "none" || raw.materialMissing === true || startedWithSource) c.materialMissing = true;
+    }
     return c;
+  }
+
+  // Some v2 saves contain only a sentinel where the original source belonged.
+  // Restore the source alone from an intact copy of the same topic.
+  function recoverMaterial(c, copy) {
+    if (!c || !c.materialMissing || !copy || copy.id !== c.id || !copy.material || !copy.material.text) return c;
+    var restored = Object.assign({}, c, {material:copy.material});
+    delete restored.materialMissing;
+    return restored;
+  }
+
+  function latestTopic(have, incoming) {
+    if (!have) return incoming;
+    return have.updatedAt >= incoming.updatedAt ? recoverMaterial(have, incoming) : recoverMaterial(incoming, have);
   }
 
   /* Apply the tutor's state block to a topic. Returns {id: {from, to}} for every level that changed. */
@@ -989,22 +1065,38 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         c.subskills.push({ id: id, name: name, level: 0, passes: 0, recent: [], lastTurn: null, lastAt: null });
       });
     }
-    var by = {};
+    var by = Object.create(null), intervals = new Map();
     c.subskills.forEach(function (s) { by[s.id] = s; });
     checkList(u.checked).forEach(function (k) {
       if (!k || typeof k !== "object") return;
       var s = by[String(k.id)], code = { pass: "p", partial: "h", fail: "f" }[k.result];
       if (!s || !code) return;
+      if (code === "p" && k.unprompted === false) return;
       s.recent = s.recent.concat(code).slice(-5);
       if (code === "p") s.passes += 1;
+      var due = c.phase !== "diagnostic" && reviewDue(s, now);
+      if (code === "f") {
+        s.passes = 0;
+        intervals.set(s.id, 1);
+        if (due) {
+          changes[s.id] = { from: s.level, to: s.level - 1 };
+          s.level -= 1;
+        }
+      } else if (due) {
+        intervals.set(s.id, code === "p" ? Math.min(60, Math.ceil((s.ivl || REVIEW_DAYS[s.level]) * 2.5)) : 1);
+      }
       s.lastTurn = c.turn; s.lastAt = now;
     });
     if (u.levels && typeof u.levels === "object" && !Array.isArray(u.levels)) Object.keys(u.levels).forEach(function (id) {
       var s = by[id], n = Math.round(Number(u.levels[id]));
-      if (!s || !isFinite(n)) return;
+      if (!s || !isFinite(n) || changes[id]) return;
       var lv = Math.max(0, Math.min(5, n));
-      if (lv !== s.level) { changes[id] = { from: s.level, to: lv }; s.level = lv; s.passes = 0; }
+      if (lv !== s.level) { changes[id] = { from: s.level, to: lv }; s.level = lv; s.passes = 0; delete s.ivl; }
       if (s.lastAt == null) { s.lastAt = now; s.lastTurn = c.turn; }
+    });
+    intervals.forEach(function (days, id) {
+      if (by[id].level >= 2) by[id].ivl = days;
+      else delete by[id].ivl;
     });
     if (PHASES.indexOf(u.phase) >= 0) c.phase = u.phase;
     if (u.focus != null && by[String(u.focus)]) c.focus = String(u.focus);
@@ -1017,22 +1109,136 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   }
 
   /* Returns a new topic with the exchange recorded and the tutor's update applied. */
-  function commitTurn(c, learnerText, say, update, now) {
+  function commitTurn(c, learnerText, say, update, now, planned) {
     var next = clone(c);
     next.turn += 1;
     var changes = applyUpdate(next, update, now);
+    if ((next.phase === "complete" || next.phase === "assessment") &&
+        (!next.subskills.length || skillsAtGoal(next) !== next.subskills.length)) next.phase = "teaching";
     if (next.phase === "diagnostic" && next.subskills.length && next.turn > DIAG_QUESTIONS + 1) next.phase = "teaching";
     if (next.subskills.length && !next.focus) next.focus = next.subskills[0].id;
-    next.log.push({ r: "u", t: clip(learnerText, 8000), at: now }, { r: "a", t: clip(say, 8000), at: now });
+    delete next.asked; delete next.practice;
+    if (planned && next.subskills.some(function (s) { return s.id === planned.id; })) {
+      next.asked = planned.id;
+      next.focus = planned.id;
+      if (planned.practice) next.practice = planned.practice;
+    }
+    var command = navigationCommand(learnerText);
+    if (command === "wrap up") next.session = "recall";
+    else if (c.session === "recall" && !plainCase(learnerText)) next.session = "rest";
+    else if (c.session === "rest" || command) delete next.session;
+    var answer = { r: "u", t: clip(learnerText, 8000), at: now };
+    var feedback = checkList(update && update.checked).map(function (k) {
+      if (!k) return "";
+      var s = next.subskills.find(function (sk) { return sk.id === k.id; });
+      if (!s || !["pass","partial","fail"].includes(k.result)) return "";
+      var label = k.result === "fail" ? "Not yet" : k.result === "partial" ? "Partly correct" :
+        k.unprompted === false ? "Correct with help" : "Correct";
+      var change = changes[s.id], detail = "";
+      if (change) detail = " (level " + change.from + " to " + change.to + ")";
+      else if (k.result === "pass" && k.unprompted !== false && s.level < next.target) {
+        detail = " (" + s.passes + "/" + passesNeeded(s) + " passes)";
+      }
+      return label + " \u00b7 " + s.name + detail;
+    }).filter(Boolean);
+    if (feedback.length) answer.feedback = clip(feedback.join(" / "), 700);
+    next.log.push(answer, { r: "a", t: clip(say, 8000), at: now });
     next.updatedAt = now;
     return { course: next, changes: changes };
   }
 
-  function reviewDue(s, now) {
-    if (s.level < 2 || !s.lastAt) return false;
-    return now - s.lastAt >= REVIEW_DAYS[s.level] * DAY;
+  function reviewAt(s) {
+    if (s.level < 2) return null;
+    var days = s.ivl || REVIEW_DAYS[s.level];
+    return s.lastAt != null && days ? s.lastAt + days * DAY : null;
   }
-  function dueList(c, now) { return c.subskills.filter(function (s) { return reviewDue(s, now); }); }
+  function reviewDue(s, now) {
+    var at = reviewAt(s);
+    return at != null && now >= at;
+  }
+  function dueList(c, now) {
+    if (c.phase === "diagnostic") return [];
+    return c.subskills.filter(function (s) { return reviewDue(s, now); })
+      .sort(function (a, b) { return reviewAt(a) - reviewAt(b); });
+  }
+  function reviewQueue(courses, now) {
+    var queue = [];
+    courses.forEach(function (c) {
+      dueList(c, now).forEach(function (skill) { queue.push({ topic: c.id, skill: skill }); });
+    });
+    return queue.sort(function (a, b) { return reviewAt(a.skill) - reviewAt(b.skill); });
+  }
+  function reviewCommand(s) { return "Start review of " + s.id + ": " + s.name; }
+
+  function commandText(text) {
+    return String(text || "").trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  }
+  function navigationCommand(text) {
+    var t = commandText(text);
+    if (["wrap up", "warm up", "resume practice"].includes(t)) return t;
+    if (t.startsWith("start review of ") || t === "i'm back. review what is due before we continue.") return "review";
+    if (/^(?:let(?:'s| us)|i want to|can we) (?:work on|practice|study|switch to)\b/.test(t)) return "switch";
+    return null;
+  }
+
+  // Plan the next question, independently of the skill whose answer is being marked.
+  function nextTarget(c, text, now) {
+    var skills = c.subskills, focus = skills.find(function (s) { return s.id === (c.practice || c.focus); });
+    var command = navigationCommand(text);
+    if (!focus || command === "wrap up" || command === "warm up" || command === "switch") return null;
+    if (command === "review") {
+      var explicit = skills.find(function (s) { return commandText(text) === commandText(reviewCommand(s)); }) || dueList(c, now)[0];
+      if (explicit) return { id: explicit.id, why: "review", practice: focus.id };
+    }
+    if (c.phase !== "teaching" || (c.session === "recall" && !command)) return null;
+    var current = c.asked || c.focus;
+    if (helpRequest(text) || plainCase(text) === "wrong") return {id: current, why:"retry", practice:focus.id};
+    var due = dueList(c, now).find(function (s) { return s.id !== current || !c.asked; });
+    if (due) return {id:due.id, why:"review", practice:focus.id};
+    if (focus.level >= c.target) focus = skills.find(function (s) { return s.level < c.target; });
+    if (!focus) return null;
+    if (c.turn % 4 === 0) {
+      var mixed = skills.filter(function (s) { return s.id !== focus.id && s.id !== current && s.level >= 2; })
+        .sort(function (a, b) { return (a.lastTurn || 0) - (b.lastTurn || 0); })[0];
+      if (mixed) return {id:mixed.id, why:"mixed practice", practice:focus.id};
+    }
+    return {id:focus.id, why:"practice"};
+  }
+
+  function teachingNote(c, text, target) {
+    var command = navigationCommand(text);
+    if (command) {
+      var instruction = "This is navigation. Record no check for this message. ";
+      if (command === "wrap up") return instruction + "Ask for two or three ideas from memory, without listing them.";
+      if (command === "warm up") return instruction + "Ask for one idea from last session from memory, without showing the summary.";
+      if (command === "switch") return instruction + "Ask one question on the requested skill.";
+      var nextSkill = target && c.subskills.find(function (s) { return s.id === target.id; });
+      return instruction + (nextSkill ? "Ask the NEXT question on " + nextSkill.id + " (" + nextSkill.name + ")." : "Ask one fresh practice question.");
+    }
+    if (c.session === "recall" && !plainCase(text)) return "Close this session. Correct any omissions in the recall, update covered, and finish without another question.";
+    if (!c.subskills.length) return "";
+    var skill = c.subskills.find(function (s) { return s.id === (target ? target.id : c.focus); });
+    var note = "Mark only what the previous question tested" + (c.asked ? " (" + c.asked + ")" : "") + ". ";
+    if (c.phase === "diagnostic" && !target) return note + "Place only skills demonstrated in this diagnostic. Use a prediction or explanation to uncover a misconception.";
+    if (c.session === "recall") return note + "Keep the free-recall prompt open.";
+    if (target && skill) note += "Ask the NEXT question on " + skill.id + " (" + skill.name + ", " + target.why + "). ";
+    if (helpRequest(text) && skill) {
+      var steps = 1;
+      for (var i = c.log.length - 1; i >= 0; i--) {
+        if (c.log[i].r !== "u") continue;
+        if (!helpRequest(c.log[i].t)) break;
+        steps++;
+      }
+      if (/tell me|explain/i.test(text) || steps >= 3 || (skill.level <= 1 && steps >= 2)) {
+        return note + "Show a short worked example, then ask the learner to solve a parallel example. Mark the assisted response as prompted.";
+      }
+      return note + (steps === 1 ? "Give the smallest hint: point to the relevant idea." : "Show only the first step.") + " Ask for another attempt.";
+    }
+    if (skill && skill.level <= 1 && skill.recent.slice(-2).join("") === "ff") note += "Show a parallel worked example and ask for its final step. ";
+    else if (skill && skill.level >= 4) note += "Use a fresh context or an edge case without hints. ";
+    else if (skill && skill.level >= 2) note += "If stuck, offer a partially worked problem. ";
+    return note + "Start feedback with a plain judgement and one specific reason. Confirm a right answer before asking for a justification.";
+  }
 
   function skillsAtGoal(c) {
     return c.subskills.filter(function (s) { return s.level >= c.target; }).length;
@@ -1054,7 +1260,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       turn: c.turn + 1,
       earlier_turns_not_shown: Math.max(0, c.log.length - HISTORY),
       subskills: c.subskills.map(function (s) {
-        return { id: s.id, name: s.name, level: s.level, passes_since_change: s.passes, last_checked: lastChecked(s, c, now), review_due: reviewDue(s, now) };
+        return { id: s.id, name: s.name, level: s.level, passes_since_change: s.passes, last_checked: lastChecked(s, c, now), review_due: c.phase !== "diagnostic" && reviewDue(s, now) };
       }),
       notes: c.notes,
       covered: c.covered
@@ -1062,7 +1268,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   }
 
   /* The last thing the model reads. Smaller models follow what is said here far better than rules stated once at the top. */
-  function reminder(c, strict, graded) {
+  function reminder(c, strict, graded, target) {
     var tail = "the " + MARK + " line and the JSON object";
     var over = c.turn >= DIAG_QUESTIONS;
     if (strict) {
@@ -1071,7 +1277,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         "2. The " + MARK + " line, then the JSON object. It must list \"subskills\" (4-10 of them) and set \"focus\".",
         "3. The " + MSG + " line, then a short message to the learner that ends with your first diagnostic question. Do not list the subskills in it; the app shows them.)"].join("\n");
       var inFocus = null;
-      c.subskills.forEach(function (x) { if (x.id === c.focus) inFocus = x; });
+      c.subskills.forEach(function (x) { if (x.id === (target ? target.id : c.focus)) inFocus = x; });
       var message = c.phase === "complete" ? "your message to the learner."
         : c.phase === "assessment" ? "your message to the learner. This is the final assessment: no praise, one question per message, at least one on each subskill and one problem that combines them. When the learner has passed, set \"phase\" to \"complete\" and name their weakest areas; if they fail, set \"phase\" to \"teaching\". One question only."
         : c.phase !== "diagnostic" ? "your message to the learner. " + (inFocus ? "Work on subskill " + inFocus.id + " (" + inFocus.name + "), now at level " + inFocus.level + " of " + c.target + ". " : "") +
@@ -1129,7 +1335,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     return v && typeof v.verdict === "string" ? VERDICTS[v.verdict.trim().toLowerCase()] || null : null;
   }
   /* Whether a turn is graded first: a connected model, a topic under way, and a message the page cannot classify itself. */
-  function gradeFirst(c, learnerText) { return c.subskills.length > 0 && c.phase !== "complete" && !plainCase(learnerText); }
+  function gradeFirst(c, learnerText) { return c.subskills.length > 0 && (c.phase !== "complete" || !!c.asked) && !plainCase(learnerText); }
 
   /* A small model opens with praise however it is told not to. Take a short opening cheer off the message, and where
      the answer was right say so plainly instead. */
@@ -1147,72 +1353,78 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   /* Messages the page can classify without the model. Small models call nearly everything an answer, so a question,
      one of the app's own commands or a bare acknowledgement is never counted as a check, and "I don't know" always fails. */
   function plainCase(text) {
-    var t = String(text || "").trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
+    var t = commandText(text);
     if (!t) return null;
+    if (navigationCommand(t)) return "none";
     if (/^(i )?(do not|don't|dont) know\b[\s.!]*$/.test(t) || /^(no idea|not sure|idk)[\s.!]*$/.test(t)) return "wrong";
-    if (/\?\s*$/.test(t)) return "none";
+    if (helpRequest(t) || /\?\s*$/.test(t)) return "none";
     if (/^(harder|easier|just tell me|tell me|skip|hint|give me a hint)[\s.!]*$/.test(t)) return "none";
     if (t.split(/\s+/).length <= 5 && /^(yes|yeah|yep|ok|okay|sure|thanks|thank you|got it|go ahead|continue|next|ready|let's|lets|start)\b/.test(t)) return "none";
     return null;
   }
 
-  /* Hold a connected model's record to its own verdict, and keep the skill map moving when the model does not.
-     Replies without a verdict (Claude's) are returned untouched.
-     - A check cannot be better than the verdict, and a message that was not an answer is not a check.
-     - While teaching, a judged answer with no check logged is recorded against the subskill in focus.
-     - While teaching, a level rises one step at a time and only when earned: two passes since it last changed
-       (three for level 5). The page makes that step itself if the model forgets to, up to the target level.
-     - When the subskill in focus reaches the target the focus moves to the next one below it, and when none is
-       left the final assessment starts.
-     - In the diagnostic the tutor places levels itself, up to level 3 (levels 4 and 5 are reached by checked answers,
-       not by placement), and a wrong answer cannot raise the subskill it tested. */
+  function helpRequest(text) {
+    if (/^(?:(?:can|could) you |please |just )?(?:explain\b|(?:show|tell) me (?:how|why|the answer)\b|give me (?:a hint|an example)\b)/i.test(String(text || "").trim())) return true;
+    return /^(?:hint|give me a hint|(?:just )?tell me|explain(?: it)?|i (?:do not|don['\u2019]?t) know|idk|no idea)[.!\s]*$/i.test(String(text || "").trim());
+  }
+  function lastLearner(c) {
+    for (var i = c.log.length - 1; i >= 0; i--) if (c.log[i].r === "u") return c.log[i].t;
+    return "";
+  }
+  function passesNeeded(s) { return s.level >= 4 ? 3 : 2; }
+
+  // Both protocols supply checks. An explicit grade limits those checks; the
+  // page owns the independent-pass counter and every upward teaching step.
   function applyVerdict(c, update, verdict, learnerText) {
-    if (!verdict) return update;
+    var out = update && typeof update === "object" ? clone(update) : {};
     verdict = plainCase(learnerText) || verdict;
-    var out = update && typeof update === "object" && !Array.isArray(update) ? clone(update) : {};
-    var result = { correct: "pass", partly: "partial", wrong: "fail" }[verdict], by = {};
-    c.subskills.forEach(function (x) { by[x.id] = x; });
-    var checks = checkList(out.checked).filter(function (k) { return k && typeof k === "object" && by[String(k.id)]; });
-    if (!result) checks = [];
-    else {
-      checks.forEach(function (k) {
-        if (verdict === "wrong") k.result = "fail";
-        else if (verdict === "partly" && k.result === "pass") k.result = "partial";
-      });
-      if (!checks.length && c.phase === "teaching" && c.focus && by[c.focus]) checks = [{ id: c.focus, result: result }];
-    }
-    if (checks.length) out.checked = checks; else delete out.checked;
-    var had = out.levels && typeof out.levels === "object" && !Array.isArray(out.levels), levels = had ? out.levels : {};
-    var tested = {};
-    if (c.focus) tested[c.focus] = true;
-    checks.forEach(function (k) { tested[String(k.id)] = true; });
-    function passesNow(id) { return by[id].passes + checks.filter(function (k) { return String(k.id) === id && k.result === "pass"; }).length; }
-    Object.keys(levels).forEach(function (id) {
-      var sk = by[id], want = Math.round(Number(levels[id]));
-      if (!sk || !isFinite(want) || want <= sk.level) return;                    // lowering a level is always allowed
-      if (c.phase === "diagnostic") {
-        if ((verdict === "wrong" || verdict === "partly") && tested[id]) delete levels[id];
-        else if (want > DIAG_TOP) { if (sk.level >= DIAG_TOP) delete levels[id]; else levels[id] = DIAG_TOP; }
-        return;
-      }
-      if (verdict !== "correct" || passesNow(id) < 2) delete levels[id];
-      else levels[id] = sk.level + 1;
+    if (c.session === "recall") verdict = "none";
+    var result = { correct: "pass", partly: "partial", wrong: "fail" }[verdict];
+    var checks = [], skills = new Map(c.subskills.map(function (s) { return [s.id, s]; }));
+    var rank = {fail:0, partial:1, pass:2};
+    var levels = {}, proposed = out.levels || {};
+    var aided = helpRequest(lastLearner(c));
+    if (verdict !== "none") checkList(out.checked).forEach(function (k) {
+      if (!k || (c.asked && k.id !== c.asked) || !skills.has(k.id) || !Object.hasOwn(rank, k.result)) return;
+      if (result === "fail" || (result === "partial" && k.result === "pass")) k.result = result;
+      var prior = checks.find(function (x) { return x.id === k.id; });
+      if (prior) {
+        if (rank[k.result] < rank[prior.result]) prior.result = k.result;
+        if (k.unprompted === false) prior.unprompted = false;
+      } else checks.push(k);
     });
-    if (c.phase === "teaching") {
-      if (verdict === "correct") checks.forEach(function (k) {
-        var id = String(k.id), sk = by[id];
-        if (k.result !== "pass" || levels[id] != null || sk.level >= c.target) return;
-        if (passesNow(id) >= (sk.level >= 4 ? 3 : 2)) levels[id] = sk.level + 1;
-      });
-      if (out.phase == null || out.phase === "teaching") {
-        var levelOf = function (x) { var v = Math.round(Number(levels[x.id])); return levels[x.id] != null && isFinite(v) ? Math.max(0, Math.min(5, v)) : x.level; };
-        var below = c.subskills.filter(function (x) { return levelOf(x) < c.target; });
-        var focus = out.focus != null && by[String(out.focus)] ? String(out.focus) : c.focus;
-        if (!below.length) out.phase = "assessment";
-        else if (focus && by[focus] && levelOf(by[focus]) >= c.target) out.focus = below[0].id;
+    if (!checks.length && (c.phase === "teaching" || c.asked) && result && skills.has(c.asked || c.focus)) checks.push({ id: c.asked || c.focus, result: result });
+    checks.forEach(function (k) { if (aided && k.result === "pass") k.unprompted = false; });
+    if (checks.length) out.checked = checks; else delete out.checked;
+
+    c.subskills.forEach(function (s) {
+      var check = checks.find(function (k) { return k.id === s.id; });
+      var pass = check && check.result === "pass" && check.unprompted !== false;
+      var raw = proposed[s.id];
+      var want = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
+      if (c.phase === "diagnostic") {
+        if (pass && want > s.level) levels[s.id] = Math.min(DIAG_TOP, Math.round(want));
+      } else if (pass && s.level < c.target && s.passes + 1 >= passesNeeded(s)) {
+        levels[s.id] = s.level + 1;
       }
+      if (verdict !== "none" && check && check.result !== "pass" && Number.isFinite(want) && want < s.level) {
+        levels[s.id] = Math.max(0, Math.round(want));
+      }
+    });
+    if (out.levels || Object.keys(levels).length) out.levels = levels;
+    if (!c.subskills.length) {
+      delete out.levels;
+      if (out.phase) out.phase = "diagnostic";
+      return out;
     }
-    if (had || Object.keys(levels).length) out.levels = levels;
+    var below = c.subskills.filter(function (s) { return (levels[s.id] == null ? s.level : levels[s.id]) < c.target; });
+    if (c.phase !== "diagnostic" && out.phase === "diagnostic") delete out.phase;
+    if (out.phase === "complete" && !(c.phase === "assessment" && checks.some(function (k) {
+      return k.result === "pass" && k.unprompted !== false;
+    }) && checks.every(function (k) { return k.result === "pass"; }))) delete out.phase;
+    if (below.length && (out.phase === "assessment" || out.phase === "complete")) delete out.phase;
+    if (c.phase === "teaching" && !below.length) out.phase = "assessment";
+    else if (c.phase === "teaching" && below.length && !below.some(function (s) { return s.id === (out.focus || c.focus); })) out.focus = below[0].id;
     return out;
   }
 
@@ -1238,13 +1450,15 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   /* The turns the model reads: rules and state first, recent history, then the learner's new message. */
   function buildInput(c, learnerText, now, opts) {
     var strict = !!(opts && opts.verdict);
+    var target = nextTarget(c, learnerText, now);
+    var note = teachingNote(c, learnerText, target);
     var msgs = [{ role: "user", content: rulesFor(strict) + (c.material ? "\n\n" + materialBlock(c, learnerText, now, opts && opts.room) : "") +
       "\n\nAPP STATE (authoritative; the app rewrites it before every message)\n" + JSON.stringify(stateFor(c, now), null, 1) }];
     c.log.slice(-HISTORY).forEach(function (t) {
       msgs.push({ role: t.r === "a" ? "assistant" : "user", content: clip(t.t, 3000) });
     });
-    msgs.push({ role: "user", content: clip(learnerText, 6000) + "\n\n" + reminder(c, strict, strict && VERDICTS[opts.graded] ? opts.graded : null) +
-      (!c.material ? "" : !c.subskills.length ? "\n(App reminder: take the subskills from the learner's material, not from the subject at large.)"
+    msgs.push({ role: "user", content: clip(learnerText, 6000) + "\n\n" + reminder(c, strict, strict && VERDICTS[opts.graded] ? opts.graded : null, target) +
+      (note ? "\n(Turn instructions: " + note + ")" : "") + (!c.material ? "" : !c.subskills.length ? "\n(App reminder: take the subskills from the learner's material, not from the subject at large.)"
         : strict ? "\n(App reminder: unless the learner said \"just tell me\" or has failed this point 2-3 times, your message must not state or quote what the material says about the point in question. Ask, so that the learner recalls it.)" : "") });
     return msgs;
   }
@@ -1269,7 +1483,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   root.TutorLogic = {
     MARK: MARK, MSG: MSG, PHASES: PHASES, LEVELS: LEVELS, HISTORY: HISTORY, RULES: RULES,
     clone: clone, splitReply: splitReply, parseTail: parseTail, newCourse: newCourse, openingMessage: openingMessage,
-    normalize: normalize, applyUpdate: applyUpdate, commitTurn: commitTurn, reviewDue: reviewDue, dueList: dueList,
+    normalize: normalize, latestTopic: latestTopic, recoverMaterial: recoverMaterial, applyUpdate: applyUpdate, commitTurn: commitTurn, nextTarget: nextTarget, reviewAt: reviewAt, reviewDue: reviewDue, dueList: dueList, reviewQueue: reviewQueue, reviewCommand: reviewCommand, passesNeeded: passesNeeded,
     skillsAtGoal: skillsAtGoal, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
     stripThink: stripThink, plainMath: plainMath, needsRepair: needsRepair, buildStateRequest: buildStateRequest, mergeUpdates: mergeUpdates, applyVerdict: applyVerdict, plainCase: plainCase,
     buildGradeRequest: buildGradeRequest, parseGrade: parseGrade, gradeFirst: gradeFirst, dropPraise: dropPraise, flatten: flatten,
@@ -1287,6 +1501,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   var STANDALONE = !(window.claude && typeof window.claude.use === "function");
   var SHARED = STANDALONE && !!document.querySelector('meta[name="tutor-storage"][content="shared"]');
   if (SHARED) LS_KEY = "socratic-tutor.pending-shared.v1";
+  var checkingSend = false;
   var versions = new Map(), sharedEpoch = 0, refreshing = false, writing = 0, sharedLoaded = false;
 
   var PHASE_LABEL = { diagnostic: "Diagnostic", teaching: "Teaching", assessment: "Final assessment", complete: "Complete" };
@@ -1396,12 +1611,13 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 
   /* ---------- Markdown, built as DOM nodes so Claude's text is never markup ---------- */
   function inline(s, parent) {
-    var re = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g, last = 0, m;
+    var re = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g, last = 0, m;
     while ((m = re.exec(s))) {
       if (m.index > last) parent.append(s.slice(last, m.index));
       var tok = m[0];
       if (tok.charAt(0) === "`") parent.append(h("code", { text: tok.slice(1, -1) }));
-      else parent.append(h("strong", { text: tok.slice(2, -2) }));
+      else if (tok.startsWith("**")) parent.append(h("strong", { text: tok.slice(2, -2) }));
+      else parent.append(h("em", {text:tok.slice(1,-1)}));
       last = m.index + tok.length;
     }
     if (last < s.length) parent.append(s.slice(last));
@@ -1469,7 +1685,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       var c = L.normalize(locals[id]);
       if (!c) return;
       var have = S.courses.get(c.id);
-      if (!have || c.updatedAt > have.updatedAt) S.courses.set(c.id, c);
+      S.courses.set(c.id, L.latestTopic(have, c));
       if (S.store === "db") S.unsynced.add(c.id);
     });
   }
@@ -1479,13 +1695,24 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     if (change) {
       opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(change);
     }
+    var controller = new AbortController();
+    opts.signal = controller.signal;
+    var timeout = setTimeout(function () { controller.abort(); }, 10000);
     return fetch("/__tutor/topics", opts).then(function (res) {
       if (!res.ok) throw Error("Mac storage returned " + res.status);
       return res.json();
-    });
+    }).finally(function () { clearTimeout(timeout); });
+  }
+  function syncStatus() {
+    renderSave();
+    if (cur()) renderComposer(); else renderHome();
+  }
+  function reconnect() {
+    if (writing || S.busy) return;
+    if (S.unsynced.size) saveUnsynced(); else refreshShared();
   }
   function refreshShared() {
-    function editing() { return S.busy || writing || S.unsynced.size || S.pending != null || (S.current && $("#answer").value); }
+    function editing() { return S.busy || writing || S.unsynced.size || checkingSend; }
     if (refreshing || editing()) return;
     refreshing = true;
     var epoch = sharedEpoch;
@@ -1495,10 +1722,17 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       rows.forEach(function (row) {
         var c = L.normalize(row.topic);
         if (!c) throw Error("Invalid saved topic");
-        next.set(c.id, c);
+        next.set(c.id, L.recoverMaterial(c, S.courses.get(c.id)));
         if (versions.get(c.id) !== row.version) changed = true;
       });
       if (!changed) return;
+      var current = cur(), changedHere = current && !rows.some(function (r) {
+        return r.topic.id === current.id && r.version === versions.get(current.id);
+      });
+      if (changedHere && ($("#answer").value || S.pending != null || document.activeElement === $("#answer"))) {
+        S.lessonNotice = "This lesson changed on another device. Your draft is here. Check the latest question before sending.";
+        S.loadError = false; syncStatus(); return;
+      }
       versions.clear();
       rows.forEach(function (r) { versions.set(r.topic.id, r.version); });
       S.courses = next;
@@ -1506,34 +1740,46 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       // revision forces a recovered copy if the Mac has different work.
       if (!sharedLoaded) Object.values(localRead()).forEach(function (raw) {
         var c = L.normalize(raw);
-        if (c) { S.courses.set(c.id, c); versions.delete(c.id); save(c); }
+        if (c) {
+          c = L.recoverMaterial(c, next.get(c.id));
+          S.courses.set(c.id, c); versions.delete(c.id); save(c);
+        }
       });
       sharedLoaded = true; S.loading = false; S.loadError = false;
-      if (S.current && !next.has(S.current)) goHome(); else renderAll();
-    }).catch(function () { S.loading = false; S.loadError = true; renderAll(); })
+      if (S.current && !next.has(S.current)) goHome();
+      else if (changedHere) { renderMap(); renderComposer(); renderThread(false); renderSave(); }
+      else syncStatus();
+      restoreView();
+    }).catch(function () { S.loading = false; S.loadError = true; syncStatus(); })
       .then(function () { refreshing = false; });
   }
   function saveShared(c) {
     var data = L.serialize(c);
     localPut(data);
     S.unsynced.add(c.id); writing++; sharedEpoch++;
-    S.save = "saving"; renderAll();
+    S.save = "saving"; syncStatus();
     return sharedRequest({ id: c.id, previous: versions.get(c.id) || null, topic: data }).then(function (row) {
       if (row.topic.id !== c.id) {
         var copy = L.normalize(row.topic);
         if (row.original && row.original.topic) {
-          S.courses.set(c.id, L.normalize(row.original.topic)); versions.set(c.id, row.original.version);
+          S.courses.set(c.id, L.recoverMaterial(L.normalize(row.original.topic), c)); versions.set(c.id, row.original.version);
         } else { S.courses.delete(c.id); versions.delete(c.id); }
         S.courses.set(copy.id, copy);
-        if (S.current === c.id) S.current = copy.id;
+        if (S.current === c.id) {
+          S.current = copy.id; setView({topic:copy.id, map:S.mapOpen}, true); writeDraft("lastTopic", copy.id);
+          S.lessonNotice = "Two devices answered this question. Both lessons are saved. You are in the recovered copy.";
+          rememberAnswer(copy, true); renderMap();
+        }
         S.backupNote = "Two devices changed this topic. Both versions are on the Mac.";
       }
       versions.set(row.topic.id, row.version);
+      if (cur() && cur().id === row.topic.id && $("#answer").value) rememberAnswer(cur(), true);
+      S.loadError = false;
       S.unsynced.delete(c.id); localDrop(c.id);
     }).catch(function () { S.save = "error"; }).then(function () {
       writing--; sharedEpoch++;
       S.save = writing ? "saving" : S.unsynced.size ? "error" : "shared";
-      renderAll();
+      syncStatus();
     });
   }
 
@@ -1553,7 +1799,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
           var c = L.normalize(d.data());
           if (!c) return;
           var have = S.courses.get(c.id);
-          if (!have || c.updatedAt > have.updatedAt) S.courses.set(c.id, c);
+          S.courses.set(c.id, L.latestTopic(have, c));
         });
       });
     }).catch(function () {
@@ -1561,7 +1807,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       if (!S.col) S.store = "local";
     }).then(function () {
       addLocals();
-      S.loading = false; renderAll();
+      S.loading = false; renderAll(); restoreView();
     });
   }
 
@@ -1588,6 +1834,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     );
   }
   function saveUnsynced() {
+    if (SHARED && writing) return;
     var ids = Array.from(S.unsynced), c = cur();
     if (!SHARED && c && ids.indexOf(c.id) < 0) ids.push(c.id);
     ids.forEach(function (id) { var x = S.courses.get(id); if (x && x.log.length) save(x); });
@@ -1712,10 +1959,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 
   /* Reads a streamed answer: Ollama sends one JSON object per line, the OpenAI format sends "data:" lines. */
   function readStream(res, kind, opts) {
-    var raw = "", cut = false, shown = "", last = 0;
+    var raw = "", cut = false, cliDone = false, shown = "", last = 0;
     function take(obj) {
       if (!obj || typeof obj !== "object") return;
       if (kind === "cli") {
+        if (obj.done) cliDone = true;
         if (typeof obj.delta === "string") raw += obj.delta;
         if (obj.error) throw { code: CLI_CODES[obj.error] ? obj.error : "cli_failed", message: String(obj.detail || "").slice(0, 300) };
         return;
@@ -1750,6 +1998,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       shown = text; last = now;
     }
     function done() {
+      if (SHARED && kind === "cli" && !cliDone) throw { code: "stream_lost" };
       var text = L.stripThink(raw).trim();
       if (!text) throw { code: "empty_completion" };
       show(true);
@@ -1758,7 +2007,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     function broke(e) {
       if (opts.signal && opts.signal.aborted) throw { code: "cancelled" };
       if (e && typeof e.code === "string") throw e;      // an AbortError carries a numeric code, which is not one of ours
-      throw { code: "upstream_error" };
+      throw { code: SHARED ? "stream_lost" : "upstream_error" };
     }
     var ctype = res.headers.get("content-type") || "";
     if (!res.body || (kind === "openai" && ctype.indexOf("application/json") >= 0)) {
@@ -1995,8 +2244,9 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         var c = L.normalize(raw);
         if (!c || !c.log.length) return;
         var have = S.courses.get(c.id);
-        if (have && have.updatedAt >= c.updatedAt) return;
-        S.courses.set(c.id, c); save(c); n++;
+        var chosen = L.latestTopic(have, c);
+        if (chosen === have) return;
+        S.courses.set(c.id, chosen); save(chosen); n++;
       });
       S.backupNote = n ? "Imported " + n + (n === 1 ? " topic." : " topics.") : "Nothing new in that file.";
     }).catch(function () { S.backupNote = "That file is not a topics export."; }).then(renderAll);
@@ -2015,7 +2265,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     else if (SHARED) kids.push(S.loadError ? "Mac unavailable" : "Saved on your Mac");
     else if (S.store === "db") kids.push("Saved to your Claude account");
     else kids.push("Saved in this browser only");
-    box.className = "save" + (bad ? " bad" : "");
+    box.className = "save" + (bad || (SHARED && S.loadError) ? " bad" : "");
     box.replaceChildren.apply(box, kids);
   }
 
@@ -2038,8 +2288,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       var segs = h("span", { class: "segs", role: "img", "aria-label": "Level " + s.level + " of 5: " + L.LEVELS[s.level] });
       for (var i = 1; i <= 5; i++) segs.append(h("span", { class: "seg" + (i <= s.level ? " on" : "") + (i === c.target ? " tgt" : "") }));
       var sub = h("div", { class: "sub" }, h("span", { text: L.LEVELS[s.level] }));
-      if (c.focus === s.id) sub.append(h("span", { class: "chip focus", text: "current focus" }));
-      if (L.reviewDue(s, now)) sub.append(h("span", { class: "chip due", text: "review due" }));
+      if ((c.asked || c.focus) === s.id) sub.append(h("span", { class: "chip focus", text: "current focus" }));
+      if (c.phase !== "diagnostic" && L.reviewDue(s, now)) sub.append(h("span", { class: "chip due", text: "review due" }));
+      if (s.passes && s.level < c.target) sub.append(h("span", {text:s.passes + "/" + L.passesNeeded(s) + " passes"}));
+      var at = L.reviewAt(s);
+      if (c.phase !== "diagnostic" && now > 0 && at != null) sub.append(h("span", {text: "Review " + new Date(at).toLocaleDateString(undefined, {month:"short",day:"numeric"})}));
       var fl = flash && flash[s.id];
       if (fl) sub.append(h("span", { class: "chip " + (fl.to > fl.from ? "up" : "down"), text: (fl.to > fl.from ? "▲ " : "▼ ") + fl.from + " to " + fl.to }));
       if (s.recent && s.recent.length) {
@@ -2047,7 +2300,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         s.recent.forEach(function (r) { marks.append(h("span", { class: r, text: r === "p" ? "✓" : r === "h" ? "~" : "✗" })); });
         sub.append(marks);
       }
-      ul.append(h("li", { class: "row" + (c.focus === s.id ? " focus" : "") },
+      ul.append(h("li", { class: "row" + ((c.asked || c.focus) === s.id ? " focus" : "") + (s.level >= c.target ? " at-goal" : "") },
         h("span", { class: "name", text: s.name }),
         h("span", { class: "meter" }, segs, h("span", { class: "lv", text: s.level + "/5" })),
         sub));
@@ -2083,12 +2336,16 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     var list = Array.from(S.courses.values()).filter(function (c) { return c.log.length; }).sort(function (a, b) { return b.updatedAt - a.updatedAt; });
     var box = $("#topics"), sub = $("#shelf-sub");
     var latest = list[0];
+    $("#home").classList.toggle("returning", !!latest);
     $("#resume").hidden = !latest || S.loading;
     if (latest) {
       $("#resume-topic").textContent = "Continue " + latest.topic;
       $("#resume-topic").onclick = function () { openCourse(latest.id); };
-      var reviews = L.dueList(latest, now).length;
-      $("#resume-due").textContent = reviews ? reviews + (reviews === 1 ? " review due" : " reviews due") : "";
+      var queue = L.reviewQueue(list, now), review = $("#resume-due");
+      review.hidden = !queue.length;
+      review.disabled = !ready() || S.busy || checkingSend;
+      review.textContent = "Review " + queue.length + " due";
+      review.onclick = function () { if (queue.length) { openCourse(queue[0].topic); startReview(queue[0].skill); } };
     }
     if (S.loading) { sub.textContent = "Loading your topics…"; box.replaceChildren(); return; }
     if (!list.length) {
@@ -2128,7 +2385,12 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     toggle.setAttribute("aria-expanded", String(S.mapOpen));
     toggle.textContent = S.mapOpen ? "Back to question" : "Show skill map";
     head.replaceChildren(h("h2", { text: c.topic }), meta);
-    if (c.subskills.length) head.append(totalBar(c));
+    if (c.subskills.length) {
+      head.append(totalBar(c));
+      var focus = c.subskills.find(function (s) { return s.id === (c.asked || c.focus); });
+      if (focus) head.append(h("small", {class:"momentum", text:L.skillsAtGoal(c) + "/" + c.subskills.length +
+        " at goal \u00b7 " + focus.name + " \u00b7 " + (focus.level < c.target ? focus.passes + "/" + L.passesNeeded(focus) + " passes" : "level " + focus.level)}));
+    }
 
     var kids = [];
     if (!c.subskills.length) kids.push(h("p", { class: "waiting", text: "The tutor is breaking this topic into subskills. The map appears with its first question." }));
@@ -2136,8 +2398,23 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       kids.push(mapRows(c, now, S.flash));
       var legend = h("p", { class: "legend" });
       L.LEVELS.forEach(function (name, i) { legend.append(h("b", { text: String(i) }), " " + name + (i < 5 ? " · " : "")); });
-      kids.push(legend);
+      kids.push(h("details", {class:"scale"}, h("summary", {text:"Level scale"}), legend));
     }
+    if (c.materialMissing) {
+      var source = h("textarea", {id:"restore-source", rows:4, "aria-label":"Original source text"});
+      kids.push(h("details", {class:"tools"}, h("summary", {text:"Restore missing source text"}),
+        h("p", {text:"Paste your original text to use it again with this lesson."}), source,
+        h("button", {class:"btn small", id:"restore-text", type:"button", text:"Restore text", onclick:function () {
+          var current = cur(), material = L.newMaterial("", source.value);
+          if (!current || current.id !== c.id || !current.materialMissing || !material || S.busy || checkingSend || writing) return;
+          var restored = L.recoverMaterial(current, {id:c.id, material:material});
+          restored.updatedAt = Date.now(); S.courses.set(c.id, restored); save(restored); renderMap(); renderComposer();
+        }})));
+    }
+    if (c.material) kids.push(h("details", {class:"tools material-view"},
+      h("summary", {text:"Your material" + (c.material.name ? " \u00b7 " + c.material.name : "")}),
+      h("small", {text:wordCount(c.material) + (c.material.cut ? " (first part only)" : "")}),
+      h("pre", {text:c.material.text, tabindex:"0", "aria-label":"Source material"})));
     if (c.notes.length) {
       var ul = h("ul");
       c.notes.forEach(function (n) { ul.append(h("li", { text: n })); });
@@ -2153,7 +2430,13 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       else row.append(h("button", { class: "link", type: "button", text: "Delete topic", onclick: function () { S.confirmDelete = true; renderMap(); } }));
       tools.append(row, h("small", { text: "Copy progress gives a block you can paste into Claude Code or a chat that has the socratic-tutor skill, to carry on there." }));
       if (S.copyText) tools.append(h("textarea", { readonly: true, "aria-label": "Progress block to copy", id: "copybox", text: S.copyText }));
-      kids.push(tools);
+      var theme = h("select", {"aria-label":"Appearance"}, h("option", {value:"system",text:"Device appearance"}),
+        h("option", {value:"light",text:"Light"}), h("option", {value:"dark",text:"Dark"}));
+      theme.value = document.documentElement.dataset.theme || "system";
+      theme.addEventListener("change", function () {
+        setTheme(this.value); try { localStorage.setItem("socratic-tutor.appearance", this.value); } catch (e) {}
+      });
+      tools.append(theme); kids.push(tools);
     }
     body.replaceChildren.apply(body, kids);
   }
@@ -2161,6 +2444,8 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   function thinking() {
     var dots = h("span", { class: "thinking" }, "Thinking", h("i"), h("i"), h("i"));
     var waited = S.sentAt ? Date.now() - S.sentAt : 0;
+    if (SHARED && waited >= 8000) return h("span", {}, dots, h("span", {class:"waitnote",
+      text: waited < 90000 ? "Your Mac is preparing the reply." : "Still waiting for your Mac. You can stop and retry."}));
     if (S.via !== "endpoint" || waited < 20000) return dots;
     if (S.conn && S.conn.kind === "cli") return h("span", {}, dots, h("span", { class: "waitnote", text: waited < 90000
       ? "Still writing. A subscription app can take a while on a long answer."
@@ -2179,10 +2464,14 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     var off = OFF_CODES[S.error] || !ready();
     var copy = STANDALONE ? (COPY_EP[S.error] || COPY[S.error] || COPY_EP.upstream_error) : (COPY[S.error] || COPY.upstream_error);
     if (S.error === "cli_failed" && S.detail) copy += " It said: \u201C" + S.detail + "\u201D";
-    var row = h("div", { class: "notice bad" }, h("span", { text: off && S.error !== "cancelled" ? (STANDALONE ? COPY_EP.off : COPY.off) : copy }));
-    if (ready()) row.append(h("button", { class: "btn small", type: "button", text: "Try again", onclick: function () { var t = S.pending; S.pending = null; S.error = null; send(t); } }));
-    if (c.log.length) row.append(h("button", { class: "btn small ghost", type: "button", text: "Edit my answer", onclick: function () {
-      var box = $("#answer"); box.value = S.pending || ""; S.pending = null; S.error = null; renderCourse(); grow(); box.focus();
+    if (SHARED && ["launcher_gone", "unreachable", "stream_lost"].includes(S.error)) {
+      off = false; copy = "Can't reach your Mac. Check that Tailscale is connected and the Mac is awake. Your answer is kept.";
+    }
+    var row = h("div", { class: "notice bad", role: "alert" }, h("span", { text: off && S.error !== "cancelled" ? (STANDALONE ? COPY_EP.off : COPY.off) : copy }));
+    if (ready()) row.append(h("button", { class: "btn small", type: "button", text: "Try again", onclick: function () { var t = S.pending; send(t); } }));
+    var hasDraft = !!$("#answer").value;
+    if (c.log.length) row.append(h("button", { class: "btn small ghost", type: "button", text: hasDraft ? "Back to my draft" : "Edit my answer", onclick: function () {
+      var box = $("#answer"); box.value = box.value || S.pending || ""; S.pending = null; S.error = null; renderCourse(); grow(); box.focus();
     } }));
     if (!c.log.length) row.append(h("button", { class: "btn small ghost", type: "button", text: "Edit topic setup", onclick: menuNew }));
     return row;
@@ -2190,9 +2479,13 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   function renderThread(stick) {
     var c = cur(), box = $("#thread-in"), th = $("#thread");
     if (!c) return;
-    var near = th.scrollHeight - th.scrollTop - th.clientHeight < 90, kids = [];
+    var pos = th.scrollTop, kids = [];
     S.liveBody = null;
-    c.log.forEach(function (t) { kids.push(msg(t.r === "a" ? "tutor" : "you", t.t).el); });
+    c.log.forEach(function (t) {
+      var row = msg(t.r === "a" ? "tutor" : "you", t.t).el;
+      if (t.feedback) row.append(h("small", {class:"feedback", text:t.feedback}));
+      kids.push(row);
+    });
     if (S.pending != null) {
       kids.push(msg("you", S.pending).el);
       if (S.busy) {
@@ -2206,45 +2499,79 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         h("span", { text: "Every subskill reached level " + c.target + " and you passed the final assessment. Reviews will still come due, so check back." })));
     }
     box.replaceChildren.apply(box, kids);
-    if (stick || near) th.scrollTop = th.scrollHeight;
+    if (stick) positionQuestion(); else th.scrollTop = pos;
+  }
+  function positionQuestion() {
+    var th = $("#thread"), replies = th.querySelectorAll(".msg.tutor"), last = replies[replies.length - 1];
+    if (!last || S.error) { th.scrollTop = th.scrollHeight; return; }
+    var firstLine = th.scrollTop + last.getBoundingClientRect().top - th.getBoundingClientRect().top;
+    th.scrollTop = Math.min(firstLine, th.scrollHeight - th.clientHeight);
   }
   function paintLive(quiet) {
     if (!S.liveBody) return;
     var th = $("#thread"), near = th.scrollHeight - th.scrollTop - th.clientHeight < 90;
     if (S.live) S.liveBody.replaceChildren(md(S.live)); else S.liveBody.replaceChildren(thinking());
-    if (!quiet && near) th.scrollTop = th.scrollHeight;
+    if (!quiet && near) positionQuestion();
   }
 
+  function guardChips() {
+    var draft = !!$("#answer").value.trim();
+    $("#quick").querySelectorAll("button").forEach(function (b) {
+      b.disabled = (draft && b.textContent !== "Hint") || S.busy || checkingSend || !ready() || S.pending != null || !cur().log.length;
+    });
+  }
+  function startReview(skill) {
+    if ($("#answer").value.trim()) {
+      S.lessonNotice = "You have a draft for this question. Send or clear it before starting a review.";
+      renderComposer(); return;
+    }
+    send(L.reviewCommand(skill));
+  }
   function renderComposer() {
     var c = cur(), now = Date.now();
     if (!c) return;
-    var blocked = S.busy || !ready() || S.pending != null;
-    $("#answer").disabled = blocked;
+    var restore = $("#restore-text");
+    if (restore) restore.disabled = checkingSend || S.busy || !!writing;
+    var blocked = checkingSend || S.busy || !ready() || S.pending != null;
+    $("#answer").disabled = S.busy || S.pending != null;
     $("#answer").placeholder = S.sample === undefined ? (STANDALONE ? "Connecting…" : "Connecting to Claude…") : "Type your answer";
     $(".tiers").classList.toggle("fixed", STANDALONE);
     $("#send").hidden = S.busy; $("#send").disabled = blocked;
     $("#stop").hidden = !S.busy;
 
     var quick = $("#quick"), chips = [];
-    ["I don't know", "Just tell me", "Easier", "Harder"].forEach(function (label) {
-      chips.push(h("button", { class: "pick", type: "button", text: label, disabled: blocked || !c.log.length, onclick: function () { send(label); } }));
-    });
-    quick.replaceChildren.apply(quick, chips);
+    function action(label) {
+      return h("button", {class:"pick", type:"button", text:label, onclick:function () { send(label); }});
+    }
+    chips.push(action("Hint"));
+    if (c.session === "rest") chips.push(action("Resume practice"));
+    if (c.phase !== "diagnostic" && !L.dueList(c, now).length && now - c.updatedAt >= 12 * 3600000 && c.session !== "recall") chips.push(action("Warm up"));
+    var more = h("details", {class:"actions"}, h("summary", {text:"More"}));
+    var options = h("div", {class:"action-list"});
+    ["I don't know","Just tell me","Easier","Harder","Wrap up"].forEach(function (label) { options.append(action(label)); });
+    more.append(options); chips.push(more);
+    quick.replaceChildren.apply(quick, chips); guardChips();
 
     var note = $("#talk-notice"), kids = [], due = L.dueList(c, now);
+    if (SHARED && (S.loadError || S.save === "error")) kids.push(h("div", { class: "notice bad", role: "status" },
+      h("span", { text: "Can't reach your Mac. Check Tailscale. Your work is kept here." }),
+      h("button", {class:"link", type:"button", text:"Retry", onclick:reconnect})));
+    if (c.materialMissing) kids.push(h("div", {class:"notice", role:"status"},
+      h("span", {text:"The source text is missing from this save. You can restore it in the skill map."})));
+    if (S.lessonNotice) kids.push(h("div", {class:"notice info", role:"status"}, h("span", {text:S.lessonNotice})));
     if (S.sample === null) kids.push(h("div", { class: "notice info" }, h("span", { text: STANDALONE
       ? "Connect a model on the home screen to continue. Your map and conversation are still here to read."
       : "The tutor asks its questions through Claude. Open this page in Claude to continue. Your map and conversation are still here to read." })));
     else if (due.length && !blocked && c.phase !== "diagnostic") kids.push(h("div", { class: "notice" },
-      h("span", { text: (due.length === 1 ? "1 subskill is" : due.length + " subskills are") + " due for review: " + due.map(function (s) { return s.name; }).join(", ") + "." }),
-      h("button", { class: "btn small", type: "button", text: "Start review", onclick: function () { send("I'm back. Review what is due before we continue."); } })));
+      h("span", { text: due.length + (due.length === 1 ? " review due" : " reviews due") }),
+      h("button", { class: "link", type: "button", text: "Start review", onclick: function () { startReview(due[0]); } })));
     note.replaceChildren.apply(note, kids);
 
     TIERS.forEach(function (t) { var b = $("#tier-" + t.id); if (b) b.setAttribute("aria-pressed", S.tier === t.id ? "true" : "false"); });
     $("#model").textContent = modelLine();
   }
 
-  function renderCourse(stick) { renderMap(); renderThread(stick !== false); renderComposer(); }
+  function renderCourse(stick) { renderMap(); renderComposer(); renderThread(stick !== false); }
   function renderAll() {
     $("#home").hidden = !!S.current;
     $("#course").hidden = !S.current;
@@ -2254,28 +2581,84 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   }
 
   /* ---------- Actions ---------- */
-  function openCourse(id) {
-    S.current = id; S.pending = null; S.error = null; S.flash = null; S.answered = null;
+  // Standalone navigation has a Home entry underneath the lesson and the map.
+  // The artifact container owns its own Back action.
+  var restoreNavigation = STANDALONE;
+  function navState() {
+    try { return history.state && history.state.tutorView; } catch (e) { return null; }
+  }
+  function setView(view, replace) {
+    if (!STANDALONE) return;
+    try { history[replace ? "replaceState" : "pushState"]({tutorView:view}, ""); } catch (e) {}
+  }
+  function restoreView() {
+    if (!restoreNavigation || S.loading || S.loadError) return;
+    restoreNavigation = false;
+    var view = navState(), id = view ? view.topic : readDraft("lastTopic");
+    if (!id || !S.courses.has(id)) return;
+    if (!view) setView({home:true}, true);
+    openCourse(id, !!view);
+    if (view && view.map) { S.mapOpen = true; renderMap(); }
+  }
+  function openCourse(id, fromHistory) {
+    if (STANDALONE) {
+      if (!fromHistory) {
+        if (!navState()) setView({home:true}, true);
+        setView({topic:id}, false);
+      }
+      writeDraft("lastTopic", id);
+    }
+    S.lessonNotice = ""; S.current = id; S.pending = null; S.error = null; S.flash = null; S.answered = null;
     S.confirmDelete = false; S.copyText = null; S.copied = false; S.mapOpen = false;
     $("#answer").value = S.answerDrafts.get(id) || readDraft("answer." + id) || "";
     renderAll();
-    if ($("#answer").value) grow(); else $("#answer").style.height = "";
+    grow(); positionQuestion();
   }
-  function goHome() {
+  function goHome(fromHistory) {
+    if (STANDALONE) {
+      writeDraft("lastTopic", "");
+      if (fromHistory !== true) setView({home:true}, true);
+    }
     if (S.ctl) S.ctl.abort();
     var c = cur();
     if (c && c.log.length) rememberAnswer(c);
     if (c && !c.log.length) S.courses.delete(c.id);
     S.current = null; S.pending = null; S.error = null; S.flash = null;
     renderAll();
+    if (!$("#resume").hidden) $("#resume-topic").focus({preventScroll:true});
   }
 
-  function send(text) {
+  async function send(text, fromBox) {
     var c = cur();
     text = String(text || "").trim();
-    if (!c || !text || S.busy || !ready()) return;
+    if (!c || !text || checkingSend || S.busy || !ready()) return;
+    if (SHARED && c.log.length) {
+      checkingSend = true; sharedEpoch++;
+      renderComposer();
+      try {
+        var rows = await sharedRequest(), row = rows.find(function (r) { return r.topic.id === c.id; });
+        if (cur() !== c) return;
+        if (!row) {
+          S.lessonNotice = "This lesson was deleted on another device. Your draft is here to copy.";
+          return;
+        }
+        var version = versions.get(c.id), draftVersion = readDraft("base." + c.id);
+        if (row.version !== version || ((fromBox || $("#answer").value) && draftVersion && draftVersion !== row.version)) {
+          S.courses.set(c.id, L.recoverMaterial(L.normalize(row.topic), c)); versions.set(c.id, row.version);
+          S.lessonNotice = "This lesson moved on another device. Read the latest question, then send your answer.";
+          if (S.pending) { $("#answer").value = $("#answer").value || S.pending; S.pending = null; S.error = null; }
+          rememberAnswer(cur(), true); renderMap(); renderThread(true);
+          return;
+        }
+        if (fromBox && $("#answer").value.trim() !== text) return;
+      } catch (e) { S.loadError = true; return; }
+      finally { checkingSend = false; syncStatus(); }
+    }
+    if (fromBox) { $("#answer").value = ""; grow(); }
+    S.lessonNotice = "";
     var id = c.id, ctl = new AbortController(), asked = S.tier;
     S.pending = text; S.error = null; S.flash = null; S.busy = true; S.live = ""; S.ctl = ctl; S.copied = false; S.sentAt = Date.now();
+    if (fromBox && c.log.length) rememberAnswer(c);
     renderCourse(true); renderSave();
     var ask = S.sample, outside = S.via === "endpoint";
     // A subscription app runs a frontier model: it gets Claude's own protocol, one request a turn. Other connected models get the stricter one.
@@ -2283,6 +2666,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     // How much of the learner's own text a request can carry: a lot for Claude, a subscription app or a hosted service, a little for a model on this computer.
     var room = !outside || (S.conn && (S.conn.kind === "cli" || S.conn.service === "openrouter" || S.conn.service === "openai")) ? "large" : "small";
     var tick = outside ? setInterval(function () { if (S.ctl === ctl && S.current === id && !S.live) paintLive(true); }, 5000) : null;
+    var requestTime = Date.now(), planned = L.nextTarget(c, text, requestTime);
     var given = null;   // the grade a connected model gave the answer before replying
     var opts = { cache: false, signal: ctl.signal,
       onText: function (u) {
@@ -2293,13 +2677,14 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     if (!outside) { opts.modelTier = TIER_OF[asked]; opts.model = MODELS[asked]; }
     // A connected model grades the answer first, in a short request of its own; the reply is then written to that grade.
     var grade = !strict || !c.subskills.length ? Promise.resolve(null)
+      : c.session === "recall" ? Promise.resolve("none")
       : !L.gradeFirst(c, text) ? Promise.resolve(L.plainCase(text))
       : ask(L.buildGradeRequest(c, text, room), { signal: ctl.signal, json: true, temperature: 0, max: 150 }).then(
           function (r) { return L.parseGrade(r && r.text); },
           function (e) { if (ctl.signal.aborted) throw e; return null; });   // no grade: the reply carries its own verdict
     grade.then(function (g) {
       given = g;
-      return ask(L.buildInput(c, text, Date.now(), { verdict: strict, graded: g, room: room }), opts);
+      return ask(L.buildInput(c, text, requestTime, { verdict: strict, graded: g, room: room }), opts);
     }).then(function (res) {
       var parts = L.splitReply(res && res.text);
       if (!parts.say) throw { code: "empty_completion" };
@@ -2318,7 +2703,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     }).then(function (got) {
       if (ctl.signal.aborted) throw { code: "cancelled" };
       var res = got.res;
-      var out = L.commitTurn(c, text, got.say, got.update, Date.now());
+      var out = L.commitTurn(c, text, got.say, got.update, Date.now(), planned);
       if (!out.course.subskills.length) throw { code: "no_map" };
       S.courses.set(id, out.course);
       if (S.current === id) {
@@ -2326,7 +2711,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
           $("#topic").value = ""; $("#background").value = ""; showMaterial(false);
           writeDraft("setup", "");
         }
-        S.pending = null; S.flash = out.changes;
+        $("#announcement").replaceChildren(md(got.say));
+        S.pending = null;
+        if (fromBox || readDraft("answer." + id) === text) rememberAnswer(out.course);
+        S.flash = out.changes;
         var tier = res.modelTierApplied;
         if (!outside) S.answered = { model: typeof res.modelApplied === "string" ? res.modelApplied : "", asked: MODELS[asked], tier: tier === "quick" || tier === "complex" || tier === "default" ? tier : TIER_OF[asked] };
       }
@@ -2346,9 +2734,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   function submitAnswer() {
     var box = $("#answer"), text = box.value.trim();
     if (!text || S.busy || !ready() || S.pending != null) return;
-    box.value = ""; grow();
-    rememberAnswer(cur());
-    send(text);
+    send(text, true);
   }
   function grow() {
     var box = $("#answer");
@@ -2543,14 +2929,15 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     }).catch(function () { materialNote("That file is not plain text. Open it, copy the text and paste it here."); });
   }
 
-  // The form stays intact during the first question. Session storage also recovers it on reload.
+  // Read drafts from older tabs once; subsequent writes survive an app restart.
   function readDraft(key) {
-    try { return sessionStorage.getItem("socratic-tutor.draft." + key); } catch (e) { return null; }
+    try { return localStorage.getItem("socratic-tutor.draft." + key) || sessionStorage.getItem("socratic-tutor.draft." + key); } catch (e) { return null; }
   }
   function writeDraft(key, value) {
     try {
-      if (value) sessionStorage.setItem("socratic-tutor.draft." + key, value);
-      else sessionStorage.removeItem("socratic-tutor.draft." + key);
+      sessionStorage.removeItem("socratic-tutor.draft." + key);
+      if (value) localStorage.setItem("socratic-tutor.draft." + key, value);
+      else localStorage.removeItem("socratic-tutor.draft." + key);
     } catch (e) {} // Navigation in this page still works when storage is blocked.
   }
   function rememberSetup() {
@@ -2570,22 +2957,56 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       showMaterial(true);
     }
   }
-  function rememberAnswer(c) {
+  function rememberAnswer(c, adoptVersion) {
     var text = $("#answer").value || S.pending || "";
     if (text) S.answerDrafts.set(c.id, text); else S.answerDrafts.delete(c.id);
     writeDraft("answer." + c.id, text);
+    if (SHARED && (adoptVersion || !text || !readDraft("base." + c.id))) writeDraft("base." + c.id, text ? versions.get(c.id) || "" : "");
   }
 
   /* ---------- Wiring ---------- */
+  function setTheme(value) {
+    if (value === "light" || value === "dark") document.documentElement.dataset.theme = value;
+    else delete document.documentElement.dataset.theme;
+  }
+  try { setTheme(localStorage.getItem("socratic-tutor.appearance")); } catch (e) {}
+  document.body.classList.toggle("shared", SHARED);
+  function fitViewport() {
+    var view = window.visualViewport;
+    if (!view || view.scale !== 1) return;
+    var wasNear = $("#thread").scrollHeight - $("#thread").clientHeight - $("#thread").scrollTop < 30;
+    document.documentElement.style.setProperty("--app-height", Math.round(view.height) + "px");
+    document.body.classList.toggle("typing", narrow() && document.activeElement === $("#answer") && view.height < 550);
+    if (cur() && wasNear) positionQuestion();
+  }
+  window.addEventListener("resize", fitViewport);
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", fitViewport);
+  $("#answer").addEventListener("focus", fitViewport);
+  $("#answer").addEventListener("blur", function () { document.body.classList.remove("typing"); });
+  fitViewport();
   restoreSetup();
   window.addEventListener("pagehide", function () {
     rememberSetup();
     var c = cur();
     if (c && c.log.length) rememberAnswer(c);
   });
-  $("#all-topics").addEventListener("click", goHome);
+  $("#all-topics").addEventListener("click", function () {
+    var view = STANDALONE && navState();
+    if (view && view.topic) history.go(view.map ? -2 : -1); else goHome();
+  });
+  window.addEventListener("popstate", function () {
+    if (!STANDALONE) return;
+    var view = navState();
+    if (!view || !S.courses.has(view.topic)) { goHome(true); return; }
+    if (S.current !== view.topic) openCourse(view.topic, true);
+    S.mapOpen = !!view.map; renderMap();
+    $("#map-toggle").focus({preventScroll:true});
+  });
   $("#map-toggle").addEventListener("click", function () {
-    S.mapOpen = !S.mapOpen; renderMap();
+    if (STANDALONE && S.mapOpen && navState() && navState().map) { history.back(); return; }
+    S.mapOpen = !S.mapOpen;
+    if (STANDALONE && S.mapOpen) setView({topic:S.current, map:true}, false);
+    renderMap();
     $("#map").scrollTop = 0;
     this.focus();
   });
@@ -2621,9 +3042,14 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   $("#import-file").addEventListener("change", function () { var f = this.files && this.files[0]; this.value = ""; if (f) importTopics(f); });
   $("#send").addEventListener("click", submitAnswer);
   $("#stop").addEventListener("click", function () { if (S.ctl) S.ctl.abort(); });
-  $("#answer").addEventListener("input", grow);
+  $("#answer").addEventListener("input", function () { grow(); if (cur()) rememberAnswer(cur()); guardChips(); });
+  $("#new").addEventListener("input", rememberSetup);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { rememberSetup(); if (cur() && cur().log.length) rememberAnswer(cur()); }
+    else if (SHARED) reconnect();
+  });
   $("#answer").addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitAnswer(); }
+    if (e.key === "Enter" && !e.isComposing && (e.metaKey || e.ctrlKey || (!e.shiftKey && !matchMedia("(pointer: coarse)").matches))) { e.preventDefault(); submitAnswer(); }
   });
   TIERS.forEach(function (t) {
     var b = $("#tier-" + t.id);
@@ -2636,8 +3062,9 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   if (SHARED) {
     S.conn = { service: "cli-codex", kind: "cli", cli: "codex", model: "" };
     S.via = "endpoint"; S.sample = endpointSample;
-    window.addEventListener("focus", refreshShared);
-    setInterval(function () { if (!document.hidden) refreshShared(); }, 15000);
+    window.addEventListener("focus", reconnect);
+    window.addEventListener("online", reconnect);
+    setInterval(function () { if (!document.hidden) reconnect(); }, 15000);
   } else if (STANDALONE) startStandalone();
   else use("sample").then(function (fn) {
     S.sample = typeof fn === "function" ? fn : null; S.via = S.sample ? "claude" : null; renderAll();

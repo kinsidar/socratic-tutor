@@ -15,7 +15,7 @@ function call(opts) {
     const req = http.request({ host: opts.host || "127.0.0.1", port: opts.port || P, path: opts.path, method: opts.method || "GET", headers: opts.headers || {} }, res => {
       const chunks = [], times = [];
       res.on("data", c => { chunks.push(c); times.push(Date.now()); if (opts.abortAfter && chunks.length >= opts.abortAfter) req.destroy(); });
-      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString(), chunks: chunks.length, span: times.length ? times[times.length - 1] - times[0] : 0 }));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: opts.binary ? Buffer.concat(chunks) : Buffer.concat(chunks).toString(), chunks: chunks.length, span: times.length ? times[times.length - 1] - times[0] : 0 }));
       res.on("error", () => resolve({ status: res.statusCode, aborted: true, chunks: chunks.length }));
       res.on("close", () => resolve({ status: res.statusCode, aborted: true, chunks: chunks.length }));
     });
@@ -31,8 +31,28 @@ const mockLog = async () => JSON.parse((await call({ port: M, path: "/__log" }))
 (async () => {
   for (let i = 0; i < 40; i++) { try { await call({ path: "/__tutor/info", headers: host }); await call({ port: M, path: "/__log" }); break; } catch (e) { await sleep(100); } }
   let r;
-  // serves the page and nothing else
+  // Serves the page and its fixed install assets.
   r = await call({ path: "/", headers: host }); assert.strictEqual(r.status, 200); assert.ok(/<title>Socratic Tutor<\/title>/.test(r.body)); assert.ok(/text\/html/.test(r.headers["content-type"]));
+  assert.ok(r.body.includes('rel="manifest" href="/manifest.webmanifest"') && r.body.includes('rel="apple-touch-icon" href="/icons/tutor-180.png"'));
+  const manifest = await call({ path: "/manifest.webmanifest", headers: host });
+  assert.equal(manifest.status, 200);
+  assert.match(manifest.headers["content-type"], /application\/manifest\+json/);
+  assert.deepEqual(JSON.parse(manifest.body).icons.map(icon => icon.src), ["/icons/tutor-192.png","/icons/tutor-512.png"]);
+  for (const size of [180,192,512]) {
+    const icon = await call({path:"/icons/tutor-" + size + ".png", headers:host, binary:true});
+    assert.equal(icon.status,200);
+    assert.equal(icon.headers["content-type"],"image/png");
+    assert.equal(icon.body.subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+    assert.equal(icon.body.readUInt32BE(16),size);
+    assert.equal(icon.body.readUInt32BE(20),size);
+  }
+  for (const asset of ["/manifest.webmanifest","/icons/tutor-192.png"]) {
+    const head = await call({path:asset,method:"HEAD", headers:host});
+    assert.equal(head.status,200); assert.equal(head.body,"");
+    assert.equal((await call({path:asset,method:"POST",headers:host})).status,405);
+    assert.equal((await call({path:asset,headers:{Host:"other.invalid"}})).status,403);
+  }
+  assert.equal((await call({path:"/icons/tutor-256.png",headers:host})).status,404);
   r = await call({ path: "/__tutor/info", headers: host }); assert.strictEqual(JSON.parse(r.body).launcher, true);
   for (const p of ["/serve.js", "/test/logic_test.js", "/../serve.js", "/%2e%2e/serve.js", "/index.html/../serve.js"]) { r = await call({ path: p, headers: host }); assert.strictEqual(r.status, 404, p); }
   r = await call({ path: "/", method: "POST", headers: host }); assert.strictEqual(r.status, 405);

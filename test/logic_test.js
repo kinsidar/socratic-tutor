@@ -187,17 +187,18 @@ assert.ok(/final assessment/.test(L.buildInput(assess, "ans", t0, { verdict: tru
 assert.deepStrictEqual(L.applyVerdict(assess, null, "correct"), {}, "nothing is invented outside teaching");
 const cold = L.clone(c); cold.subskills[0].passes = 0;
 assert.deepStrictEqual(L.applyVerdict(cold, { levels: { s1: 4 } }, "correct"), { levels: {}, checked: [{ id: "s1", result: "pass" }] }, "first pass does not raise");
-// replies without a verdict (Claude) are left exactly as they are
+// The single-call protocol earns the same teaching steps.
 const same = { checked: [{ id: "s1", result: "pass" }], levels: { s1: 5 } };
-assert.strictEqual(L.applyVerdict(c, same, null), same); assert.strictEqual(L.applyVerdict(c, null, null), null);
+assert.deepStrictEqual(L.applyVerdict(c, same, null), L.applyVerdict(c, same, "correct"));
+assert.deepStrictEqual(L.applyVerdict(c, null, null), {});
 // diagnostic: the subskill a wrong answer tested is held back, the others are still placed
 const diag2 = L.commitTurn(fresh, "Teach me", "Q1?", { subskills: [{ id: "s1", name: "A" }, { id: "s2", name: "B" }, { id: "s3", name: "C" }], phase: "diagnostic", focus: "s1" }, t0).course;
 assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 2, s2: 3, s3: 1 }, checked: [{ id: "s3", result: "pass" }], phase: "teaching" }, "wrong"),
-  { levels: { s2: 3 }, checked: [{ id: "s3", result: "fail" }], phase: "teaching" });
-assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 2, s2: 3 } }, "none"), { levels: { s1: 2, s2: 3 } }, "placement after a non-answer stands");
-assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 4, s2: 3, s3: 5 } }, "correct"), { levels: { s1: 3, s2: 3, s3: 3 } }, "diagnostic placement stops at level 3, and no check is invented there");
+  { levels: {}, checked: [{ id: "s3", result: "fail" }], phase: "teaching" });
+assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 2, s2: 3 } }, "none"), { levels: {} }, "a non-answer cannot place a skill");
+assert.deepStrictEqual(L.applyVerdict(diag2, { levels: { s1: 4, s2: 3, s3: 5 } }, "correct"), { levels: {} }, "diagnostic placement requires a checked skill");
 const placed = L.clone(diag2); placed.subskills[0].level = 3;
-assert.deepStrictEqual(L.applyVerdict(placed, { levels: { s1: 5, s2: 1 } }, "correct"), { levels: { s2: 1 } });
+assert.deepStrictEqual(L.applyVerdict(placed, { levels: { s1: 5, s2: 1 } }, "correct"), { levels: {} });
 assert.deepStrictEqual(L.applyVerdict(c, { checked: { id: "s1", result: "pass" } }, "wrong"), { checked: [{ id: "s1", result: "fail" }] }, "a single check written as an object");
 // streaming, {} then the real object: the second object is never shown as the message
 for (const part of ['VERDICT: correct\n<<<STATE>>>\n{}\n{', 'VERDICT: correct\n<<<STATE>>>\n{}\n{\n "checked": [{"id":"s1"', 'VERDICT: correct\n{\n "che', 'VERDICT: correct\n```json\n{"focus":'])
@@ -241,7 +242,7 @@ for (const m of ["P(A|B) = P(B|A) x P(A) / P(B)", "It partitions the rows.", "42
 assert.deepStrictEqual(L.applyVerdict(c, { levels: { s1: 4 } }, "correct", "Can we go a bit slower please?"), { levels: {} }, "a question is not a pass");
 assert.deepStrictEqual(L.applyVerdict(c, { checked: [{ id: "s1", result: "pass" }] }, "correct", "I don't know"), { checked: [{ id: "s1", result: "fail" }] });
 assert.deepStrictEqual(L.applyVerdict(c, { levels: { s1: 4 } }, "correct", "It partitions the rows."), { levels: { s1: 4 }, checked: [{ id: "s1", result: "pass" }], phase: "assessment" });
-assert.strictEqual(L.applyVerdict(c, same, null, "ok"), same, "no verdict (Claude): untouched whatever the text");
+assert.deepStrictEqual(L.applyVerdict(c, same, null, "ok"), {levels:{}}, "acknowledgement earns no credit");
 // 13. grading first: a short request of its own, and a reminder that carries the grade
 const gq = L.buildGradeRequest(c, "It partitions the rows.")[0].content;
 assert.ok(gq.includes("Topic: " + c.topic) && gq.includes("It partitions the rows.") && gq.includes(c.log[c.log.length - 1].t.slice(0, 40)) && /"verdict"/.test(gq) && gq.length < 9000);
@@ -420,4 +421,148 @@ for (const keep of ["It costs $5 and $7.", "Between $10k and $20k a year", "$5-$
   assert.ok(L.exportState(L.normalize(Object.assign(JSON.parse(JSON.stringify(taught)), { material: short }))).endsWith("Taught from the learner's own text (kiln-notes.md), which is not part of this block."));
   assert.ok(!L.exportState(c).includes("own text"));
 }
+// Run each marking protocol through a complete turn, including save/reload.
+for (const strict of [false, true]) {
+  let course = L.clone(cold);
+  function turn(text, result, when, extra = {}) {
+    const proposed = { checked: [{id:"s1", result}, {id:"s1", result}], levels:{s1:5}, ...extra };
+    const verdict = strict ? {pass:"correct", fail:"wrong"}[result] : null;
+    course = L.commitTurn(course, text, "Next question?", L.applyVerdict(course, proposed, verdict, text), when).course;
+    return course.subskills[0];
+  }
+  assert.equal(turn("My first answer", "pass", t0).level, 3);
+  assert.equal(turn("My wrong answer", "fail", t0).passes, 0);
+  assert.equal(turn("My second answer", "pass", t0).level, 3);
+  assert.equal(turn("Just tell me", "pass", t0, {phase:"complete"}).passes, 1);
+  assert.equal(turn("Repeating the explanation", "pass", t0).level, 3);
+  assert.equal(turn("A new example", "pass", t0).level, 4);
+  assert.equal(course.phase, "assessment");
+  course.phase = "complete";
+  const overdue = t0 + 12 * DAY;
+  const skill = turn("Answer from memory", "pass", overdue);
+  assert.equal(L.reviewAt(skill), overdue + 13 * DAY);
+  course = L.normalize(L.serialize(course));
+  assert.equal(L.reviewAt(course.subskills[0]), overdue + 13 * DAY);
+  const lapsed = turn("Wrong answer", "fail", overdue + 14 * DAY);
+  assert.equal(lapsed.level, 3);
+  assert.equal(course.phase, "teaching");
+  assert.equal(L.reviewAt(lapsed), overdue + 15 * DAY);
+}
+const queue = L.reviewQueue([c, {...c, id:"older", subskills:[{id:"old", name:"Major third quality", level:4, lastAt:t0 - 30*DAY}]}], t0 + 3*DAY);
+assert.equal(queue[0].topic, "older");
+assert.equal(L.plainCase(L.reviewCommand(queue[0].skill)), "none");
+assert.equal(L.applyVerdict(diag2, {checked:[{id:"s1",result:"pass"}],levels:{s1:5,s2:4}}, null, "answer").levels.s1, 3);
+// A planned question records its own skill. Previous answers keep their own marks.
+const ambiguous = L.applyVerdict(c, {checked:[{id:"s1",result:"pass"},{id:"s1",result:"fail"}],levels:{s1:null}}, null, "My answer");
+assert.deepEqual(ambiguous.checked, [{id:"s1",result:"fail"}]);
+assert.deepEqual(ambiguous.levels, {}, "a missing proposed level cannot demote a skill");
+assert.equal(L.gradeFirst({...c,phase:"complete",asked:"s1"}, "My review answer"), true);
+const plannedCourse = L.clone(three);
+plannedCourse.turn = 4;
+const plannedReview = L.nextTarget(plannedCourse, "answer", t0 + 12*DAY);
+assert.equal(plannedReview.why, "review");
+const requestText = L.buildInput(plannedCourse, "answer", t0 + 12*DAY).at(-1).content;
+assert.ok(requestText.includes("Ask the NEXT question on " + plannedReview.id));
+const explicit = L.nextTarget(plannedCourse, L.reviewCommand(plannedCourse.subskills[1]), t0);
+const reviewed = L.commitTurn(plannedCourse, L.reviewCommand(plannedCourse.subskills[1]), "Remember?", {}, t0, explicit).course;
+assert.equal(L.normalize(L.serialize(reviewed)).asked, "s2");
+assert.equal(L.stateFor(reviewed,t0).focus, "s2", "passage selection and display follow the asked skill");
+assert.equal(L.nextTarget(plannedCourse, "Can we practice frames?", t0), null);
+assert.deepEqual(L.applyVerdict(reviewed, {checked:[{id:"s1",result:"pass"}]}, "wrong", "An answer").checked, [{id:"s2",result:"fail"}]);
+assert.equal(L.nextTarget(plannedCourse, "answer", t0).why, "mixed practice");
+assert.equal(L.nextTarget(plannedCourse, "Hint", t0).why, "retry");
+assert.ok(L.buildInput(plannedCourse, "Hint", t0).at(-1).content.includes("smallest hint"));
+const hint1 = L.commitTurn(plannedCourse, "Hint", "Think of the grouping.", {}, t0).course;
+const hint2 = L.commitTurn(hint1, "Hint", "First step.", {}, t0).course;
+assert.ok(L.buildInput(hint1, "Hint", t0).at(-1).content.includes("first step"));
+assert.ok(L.buildInput(hint2, "Hint", t0).at(-1).content.includes("worked example"));
+const wrap = L.commitTurn(plannedCourse, "Wrap up", "What do you recall?", {}, t0).course;
+assert.equal(wrap.session, "recall");
+assert.equal(L.normalize(wrap).session, "recall");
+assert.deepEqual(L.applyVerdict(wrap, {checked:[{id:"s1",result:"pass"}]}, "correct", "I remember..."), {});
+const rested = L.commitTurn(wrap, "Two main ideas", "You also learned X.", {}, t0).course;
+assert.equal(rested.session, "rest");
+assert.ok(L.buildInput(rested, "Warm up", t0).at(-1).content.includes("without showing the summary"));
+const marked = L.commitTurn(plannedCourse, "answer", "Next?", L.applyVerdict(plannedCourse, null, "correct"), t0).course;
+assert.match(L.normalize(marked).log.at(-2).feedback, /level 3 to 4/);
+// Command-like source material is data, even if the whole source is a command.
+const navigation = ["Wrap up", "Warm up", "Resume practice", "Start review of s2: Major third quality",
+  "I want to study perfect fifth intervals", "Let us work on major third quality", "Can we switch to another skill",
+  "I'm back. Review what is due before we continue."];
+for (const source of [...navigation, "Let's practice reading intervals. A perfect fifth spans seven semitones.", "none"]) {
+  const material = L.newMaterial("notes.md", source);
+  assert.deepEqual(material, {name:"notes.md", text:source});
+  const saved = L.newCourse("Music", "", 4, t0, material);
+  const loaded = L.normalize(L.serialize(saved));
+  assert.deepEqual(loaded.material, material);
+  assert.ok(L.buildInput(loaded, L.openingMessage(loaded), t0)[0].content.includes(source));
+  assert.deepEqual(L.normalize({...saved, material:{...material,cut:true}}).material, {...material,cut:true});
+}
+const longMaterial = L.newMaterial("long.md", "Let's practice recall. " + "Learn this sentence. ".repeat(5000));
+assert.ok(longMaterial.cut);
+assert.deepEqual(L.normalize({...c,material:longMaterial}).material,longMaterial);
+const lost = L.normalize({...c,material:"none"});
+assert.equal(lost.materialMissing,true);
+assert.equal(lost.material,undefined);
+assert.deepEqual(L.normalize(L.serialize(lost)),lost);
+// Another old save may already have dropped the sentinel; the opening message can still identify it.
+const sourceOpening = L.openingMessage({...c,material:longMaterial});
+assert.ok(L.normalize({...c,log:[{r:"u",t:sourceOpening}]}).materialMissing);
+assert.ok(!L.normalize({...c,log:[{r:"u",t:L.openingMessage({...c,material:null})}]}).materialMissing);
+assert.doesNotThrow(() => L.buildInput(lost, "answer", t0));
+const backup = {...lost,updatedAt:lost.updatedAt - 10,material:longMaterial};
+delete backup.materialMissing;
+for (const chosen of [L.latestTopic(lost,backup), L.latestTopic(backup,lost)]) {
+  assert.deepEqual(chosen.material,longMaterial);
+  assert.equal(chosen.materialMissing,undefined);
+  assert.deepEqual(chosen.log,lost.log);
+  assert.equal(chosen.updatedAt,lost.updatedAt);
+}
+assert.strictEqual(L.recoverMaterial(lost,{...backup,id:"different"}),lost);
+assert.strictEqual(L.latestTopic(lost,{...lost,updatedAt:0}),lost);
+
+const lesson = L.clone(plannedCourse);
+lesson.asked = "s1";
+lesson.subskills[1].name = "Major third quality";
+for (const text of navigation) {
+  assert.equal(L.plainCase(text), "none", text);
+  assert.equal(L.gradeFirst(lesson,text), false, text);
+  for (const verdict of [null, "wrong", "correct"]) {
+    const update = L.applyVerdict(lesson, {checked:[{id:"s1",result:"fail"}],levels:{s1:0}}, verdict, text);
+    const next = L.commitTurn(lesson,text,"Next question?",update,t0+30*DAY).course;
+    assert.deepEqual(next.subskills,lesson.subskills,text);
+    assert.equal(next.log.at(-2).feedback,undefined);
+  }
+  for (const opts of [{}, {verdict:true,graded:"none"}]) {
+    const note = L.buildInput(lesson,text,t0,opts).at(-1).content;
+    assert.match(note,/Record no check/,text);
+    assert.ok(!note.includes("Mark only what the previous question tested"),text);
+    if (text === L.reviewCommand(lesson.subskills[1])) assert.ok(note.includes("NEXT question on s2 (Major third quality)"));
+  }
+}
+const previous = {id:"s1",name:"Recall",level:4,ivl:60,lastAt:t0,passes:1,recent:[]};
+function checkSkill(skill,result,when,unprompted) {
+  const topic = {...lesson,subskills:[skill],focus:skill.id};
+  return L.commitTurn(topic,"My answer","Next?",{checked:[{id:skill.id,result,unprompted}]},when);
+}
+const early = checkSkill(previous,"fail",t0+DAY);
+assert.equal(early.course.subskills[0].level,4);
+assert.equal(L.reviewAt(early.course.subskills[0]),t0+2*DAY);
+const aided = checkSkill(previous,"pass",t0+61*DAY,false);
+assert.deepEqual(aided.course.subskills[0],previous);
+assert.match(aided.course.log.at(-2).feedback,/Correct with help/);
+const novice = checkSkill({...previous,level:2,ivl:1},"fail",t0+DAY);
+assert.deepEqual(novice.changes,{s1:{from:2,to:1}});
+assert.equal(L.reviewAt(novice.course.subskills[0]),null);
+for (const level of [0,1]) {
+  const old = {...previous,level,ivl:1};
+  const fail = checkSkill(old,"fail",t0+5*DAY);
+  assert.deepEqual(fail.changes,{});
+  assert.equal(fail.course.subskills[0].level,level);
+  assert.ok(!fail.course.log.at(-2).feedback.includes("level"));
+  assert.equal(L.reviewAt(old),null);
+  assert.equal(L.normalize({...lesson,subskills:[old]}).subskills[0].ivl,undefined);
+  assert.deepEqual(L.reviewQueue([fail.course],t0+100*DAY),[]);
+}
+assert.deepEqual(L.reviewQueue([{...lesson,phase:"diagnostic"}],t0+100*DAY),[]);
 console.log("all logic checks passed; prompt bytes:", bytes, "rules chars:", L.RULES.length);
