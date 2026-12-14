@@ -626,9 +626,6 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   function newMaterial(name, text) {
     var t = tidy(text), cut = false;
     if (!t) return null;
-    if (/^(?:let(?:'s| us)|i want to|can we) (?:work on|practice|study|switch to)\b/i.test(t)) return "none";
-    if (["wrap up", "warm up", "resume practice"].includes(t)) return "none";
-    if (/^start review of [^:]+:/.test(t) || t === "i'm back. review what is due before we continue.") return "none";
     if (utf8(t) > MATERIAL_MAX) {
       cut = true;
       t = prefix(t, MATERIAL_MAX);
@@ -1012,7 +1009,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
         lastTurn: s.lastTurn == null ? null : intOr(s.lastTurn, null),
         lastAt: s.lastAt == null ? null : intOr(s.lastAt, null)
       });
-      if (Number.isInteger(s.ivl) && s.ivl >= 1 && s.ivl <= 60) c.subskills[c.subskills.length - 1].ivl = s.ivl;
+      if (s.level >= 2 && Number.isInteger(s.ivl) && s.ivl >= 1 && s.ivl <= 60) c.subskills[c.subskills.length - 1].ivl = s.ivl;
     });
     if (raw.session === "recall" || raw.session === "rest") c.session = raw.session;
     ["asked", "practice"].forEach(function (field) {
@@ -1030,7 +1027,26 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       var m = newMaterial(raw.material.name, raw.material.text);
       if (m) { if (raw.material.cut) m.cut = true; c.material = m; }
     }
+    if (!c.material) {
+      var first = c.log[0];
+      var startedWithSource = first && first.r === "u" && first.t === openingMessage(Object.assign({}, c, {material:true}));
+      if (raw.material === "none" || raw.materialMissing === true || startedWithSource) c.materialMissing = true;
+    }
     return c;
+  }
+
+  // Some v2 saves contain only a sentinel where the original source belonged.
+  // Restore the source alone from an intact copy of the same topic.
+  function recoverMaterial(c, copy) {
+    if (!c || !c.materialMissing || !copy || copy.id !== c.id || !copy.material || !copy.material.text) return c;
+    var restored = Object.assign({}, c, {material:copy.material});
+    delete restored.materialMissing;
+    return restored;
+  }
+
+  function latestTopic(have, incoming) {
+    if (!have) return incoming;
+    return have.updatedAt >= incoming.updatedAt ? recoverMaterial(have, incoming) : recoverMaterial(incoming, have);
   }
 
   /* Apply the tutor's state block to a topic. Returns {id: {from, to}} for every level that changed. */
@@ -1055,16 +1071,19 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       if (!k || typeof k !== "object") return;
       var s = by[String(k.id)], code = { pass: "p", partial: "h", fail: "f" }[k.result];
       if (!s || !code) return;
-      s.recent = s.recent.concat(code).slice(-5);
       if (code === "p" && k.unprompted === false) return;
+      s.recent = s.recent.concat(code).slice(-5);
       if (code === "p") s.passes += 1;
-      if (code === "f") s.passes = 0;
-      if (reviewDue(s, now)) {
-        intervals.set(s.id, code === "p" ? Math.min(60, Math.ceil((s.ivl || REVIEW_DAYS[s.level]) * 2.5)) : 1);
-        if (code === "f") {
-          changes[s.id] = { from: s.level, to: Math.max(0, s.level - 1) };
-          s.level = changes[s.id].to;
+      var due = c.phase !== "diagnostic" && reviewDue(s, now);
+      if (code === "f") {
+        s.passes = 0;
+        intervals.set(s.id, 1);
+        if (due) {
+          changes[s.id] = { from: s.level, to: s.level - 1 };
+          s.level -= 1;
         }
+      } else if (due) {
+        intervals.set(s.id, code === "p" ? Math.min(60, Math.ceil((s.ivl || REVIEW_DAYS[s.level]) * 2.5)) : 1);
       }
       s.lastTurn = c.turn; s.lastAt = now;
     });
@@ -1075,7 +1094,10 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       if (lv !== s.level) { changes[id] = { from: s.level, to: lv }; s.level = lv; s.passes = 0; delete s.ivl; }
       if (s.lastAt == null) { s.lastAt = now; s.lastTurn = c.turn; }
     });
-    intervals.forEach(function (days, id) { by[id].ivl = days; });
+    intervals.forEach(function (days, id) {
+      if (by[id].level >= 2) by[id].ivl = days;
+      else delete by[id].ivl;
+    });
     if (PHASES.indexOf(u.phase) >= 0) c.phase = u.phase;
     if (u.focus != null && by[String(u.focus)]) c.focus = String(u.focus);
     if (typeof u.note === "string" && u.note.trim()) {
@@ -1101,9 +1123,10 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       next.focus = planned.id;
       if (planned.practice) next.practice = planned.practice;
     }
-    if (learnerText === "Wrap up") next.session = "recall";
+    var command = navigationCommand(learnerText);
+    if (command === "wrap up") next.session = "recall";
     else if (c.session === "recall" && !plainCase(learnerText)) next.session = "rest";
-    else if (c.session === "rest" || learnerText === "Warm up") delete next.session;
+    else if (c.session === "rest" || command) delete next.session;
     var answer = { r: "u", t: clip(learnerText, 8000), at: now };
     var feedback = checkList(update && update.checked).map(function (k) {
       if (!k) return "";
@@ -1125,6 +1148,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   }
 
   function reviewAt(s) {
+    if (s.level < 2) return null;
     var days = s.ivl || REVIEW_DAYS[s.level];
     return s.lastAt != null && days ? s.lastAt + days * DAY : null;
   }
@@ -1133,6 +1157,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     return at != null && now >= at;
   }
   function dueList(c, now) {
+    if (c.phase === "diagnostic") return [];
     return c.subskills.filter(function (s) { return reviewDue(s, now); })
       .sort(function (a, b) { return reviewAt(a) - reviewAt(b); });
   }
@@ -1145,14 +1170,27 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   }
   function reviewCommand(s) { return "Start review of " + s.id + ": " + s.name; }
 
+  function commandText(text) {
+    return String(text || "").trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  }
+  function navigationCommand(text) {
+    var t = commandText(text);
+    if (["wrap up", "warm up", "resume practice"].includes(t)) return t;
+    if (t.startsWith("start review of ") || t === "i'm back. review what is due before we continue.") return "review";
+    if (/^(?:let(?:'s| us)|i want to|can we) (?:work on|practice|study|switch to)\b/.test(t)) return "switch";
+    return null;
+  }
+
   // Plan the next question, independently of the skill whose answer is being marked.
   function nextTarget(c, text, now) {
     var skills = c.subskills, focus = skills.find(function (s) { return s.id === (c.practice || c.focus); });
-    if (!focus || text === "Wrap up" || c.session === "recall" || text === "Warm up") return null;
-    var explicit = skills.find(function (s) { return text === reviewCommand(s); });
-    if (explicit) return { id: explicit.id, why: "review", practice: focus.id };
-    if (c.phase !== "teaching") return null;
-    if (/^(?:let(?:'s| us)|i want to|can we) (?:work on|practice|study|switch to)\b/i.test(text)) return null;
+    var command = navigationCommand(text);
+    if (!focus || command === "wrap up" || command === "warm up" || command === "switch") return null;
+    if (command === "review") {
+      var explicit = skills.find(function (s) { return commandText(text) === commandText(reviewCommand(s)); }) || dueList(c, now)[0];
+      if (explicit) return { id: explicit.id, why: "review", practice: focus.id };
+    }
+    if (c.phase !== "teaching" || (c.session === "recall" && !command)) return null;
     var current = c.asked || c.focus;
     if (helpRequest(text) || plainCase(text) === "wrong") return {id: current, why:"retry", practice:focus.id};
     var due = dueList(c, now).find(function (s) { return s.id !== current || !c.asked; });
@@ -1168,10 +1206,16 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   }
 
   function teachingNote(c, text, target) {
-    if (text === "Wrap up") return "End this session with one recall prompt. Ask for two or three ideas from memory, without listing them.";
+    var command = navigationCommand(text);
+    if (command) {
+      var instruction = "This is navigation. Record no check for this message. ";
+      if (command === "wrap up") return instruction + "Ask for two or three ideas from memory, without listing them.";
+      if (command === "warm up") return instruction + "Ask for one idea from last session from memory, without showing the summary.";
+      if (command === "switch") return instruction + "Ask one question on the requested skill.";
+      var nextSkill = target && c.subskills.find(function (s) { return s.id === target.id; });
+      return instruction + (nextSkill ? "Ask the NEXT question on " + nextSkill.id + " (" + nextSkill.name + ")." : "Ask one fresh practice question.");
+    }
     if (c.session === "recall" && !plainCase(text)) return "Close this session. Correct any omissions in the recall, update covered, and finish without another question.";
-    if (text === "Warm up") return "Ask for one idea from last session from memory, without showing the summary.";
-    if (text === "Resume practice" && !target) return "Ask a fresh practice question. This is navigation, not an answer.";
     if (!c.subskills.length) return "";
     var skill = c.subskills.find(function (s) { return s.id === (target ? target.id : c.focus); });
     var note = "Mark only what the previous question tested" + (c.asked ? " (" + c.asked + ")" : "") + ". ";
@@ -1216,7 +1260,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       turn: c.turn + 1,
       earlier_turns_not_shown: Math.max(0, c.log.length - HISTORY),
       subskills: c.subskills.map(function (s) {
-        return { id: s.id, name: s.name, level: s.level, passes_since_change: s.passes, last_checked: lastChecked(s, c, now), review_due: reviewDue(s, now) };
+        return { id: s.id, name: s.name, level: s.level, passes_since_change: s.passes, last_checked: lastChecked(s, c, now), review_due: c.phase !== "diagnostic" && reviewDue(s, now) };
       }),
       notes: c.notes,
       covered: c.covered
@@ -1309,8 +1353,9 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   /* Messages the page can classify without the model. Small models call nearly everything an answer, so a question,
      one of the app's own commands or a bare acknowledgement is never counted as a check, and "I don't know" always fails. */
   function plainCase(text) {
-    var t = String(text || "").trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
+    var t = commandText(text);
     if (!t) return null;
+    if (navigationCommand(t)) return "none";
     if (/^(i )?(do not|don't|dont) know\b[\s.!]*$/.test(t) || /^(no idea|not sure|idk)[\s.!]*$/.test(t)) return "wrong";
     if (helpRequest(t) || /\?\s*$/.test(t)) return "none";
     if (/^(harder|easier|just tell me|tell me|skip|hint|give me a hint)[\s.!]*$/.test(t)) return "none";
@@ -1438,7 +1483,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   root.TutorLogic = {
     MARK: MARK, MSG: MSG, PHASES: PHASES, LEVELS: LEVELS, HISTORY: HISTORY, RULES: RULES,
     clone: clone, splitReply: splitReply, parseTail: parseTail, newCourse: newCourse, openingMessage: openingMessage,
-    normalize: normalize, applyUpdate: applyUpdate, commitTurn: commitTurn, nextTarget: nextTarget, reviewAt: reviewAt, reviewDue: reviewDue, dueList: dueList, reviewQueue: reviewQueue, reviewCommand: reviewCommand, passesNeeded: passesNeeded,
+    normalize: normalize, latestTopic: latestTopic, recoverMaterial: recoverMaterial, applyUpdate: applyUpdate, commitTurn: commitTurn, nextTarget: nextTarget, reviewAt: reviewAt, reviewDue: reviewDue, dueList: dueList, reviewQueue: reviewQueue, reviewCommand: reviewCommand, passesNeeded: passesNeeded,
     skillsAtGoal: skillsAtGoal, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
     stripThink: stripThink, plainMath: plainMath, needsRepair: needsRepair, buildStateRequest: buildStateRequest, mergeUpdates: mergeUpdates, applyVerdict: applyVerdict, plainCase: plainCase,
     buildGradeRequest: buildGradeRequest, parseGrade: parseGrade, gradeFirst: gradeFirst, dropPraise: dropPraise, flatten: flatten,
@@ -1640,7 +1685,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       var c = L.normalize(locals[id]);
       if (!c) return;
       var have = S.courses.get(c.id);
-      if (!have || c.updatedAt > have.updatedAt) S.courses.set(c.id, c);
+      S.courses.set(c.id, L.latestTopic(have, c));
       if (S.store === "db") S.unsynced.add(c.id);
     });
   }
@@ -1677,7 +1722,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       rows.forEach(function (row) {
         var c = L.normalize(row.topic);
         if (!c) throw Error("Invalid saved topic");
-        next.set(c.id, c);
+        next.set(c.id, L.recoverMaterial(c, S.courses.get(c.id)));
         if (versions.get(c.id) !== row.version) changed = true;
       });
       if (!changed) return;
@@ -1695,7 +1740,10 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       // revision forces a recovered copy if the Mac has different work.
       if (!sharedLoaded) Object.values(localRead()).forEach(function (raw) {
         var c = L.normalize(raw);
-        if (c) { S.courses.set(c.id, c); versions.delete(c.id); save(c); }
+        if (c) {
+          c = L.recoverMaterial(c, next.get(c.id));
+          S.courses.set(c.id, c); versions.delete(c.id); save(c);
+        }
       });
       sharedLoaded = true; S.loading = false; S.loadError = false;
       if (S.current && !next.has(S.current)) goHome();
@@ -1714,7 +1762,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       if (row.topic.id !== c.id) {
         var copy = L.normalize(row.topic);
         if (row.original && row.original.topic) {
-          S.courses.set(c.id, L.normalize(row.original.topic)); versions.set(c.id, row.original.version);
+          S.courses.set(c.id, L.recoverMaterial(L.normalize(row.original.topic), c)); versions.set(c.id, row.original.version);
         } else { S.courses.delete(c.id); versions.delete(c.id); }
         S.courses.set(copy.id, copy);
         if (S.current === c.id) {
@@ -1751,7 +1799,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
           var c = L.normalize(d.data());
           if (!c) return;
           var have = S.courses.get(c.id);
-          if (!have || c.updatedAt > have.updatedAt) S.courses.set(c.id, c);
+          S.courses.set(c.id, L.latestTopic(have, c));
         });
       });
     }).catch(function () {
@@ -2196,8 +2244,9 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
         var c = L.normalize(raw);
         if (!c || !c.log.length) return;
         var have = S.courses.get(c.id);
-        if (have && have.updatedAt >= c.updatedAt) return;
-        S.courses.set(c.id, c); save(c); n++;
+        var chosen = L.latestTopic(have, c);
+        if (chosen === have) return;
+        S.courses.set(c.id, chosen); save(chosen); n++;
       });
       S.backupNote = n ? "Imported " + n + (n === 1 ? " topic." : " topics.") : "Nothing new in that file.";
     }).catch(function () { S.backupNote = "That file is not a topics export."; }).then(renderAll);
@@ -2240,10 +2289,10 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       for (var i = 1; i <= 5; i++) segs.append(h("span", { class: "seg" + (i <= s.level ? " on" : "") + (i === c.target ? " tgt" : "") }));
       var sub = h("div", { class: "sub" }, h("span", { text: L.LEVELS[s.level] }));
       if ((c.asked || c.focus) === s.id) sub.append(h("span", { class: "chip focus", text: "current focus" }));
-      if (L.reviewDue(s, now)) sub.append(h("span", { class: "chip due", text: "review due" }));
+      if (c.phase !== "diagnostic" && L.reviewDue(s, now)) sub.append(h("span", { class: "chip due", text: "review due" }));
       if (s.passes && s.level < c.target) sub.append(h("span", {text:s.passes + "/" + L.passesNeeded(s) + " passes"}));
       var at = L.reviewAt(s);
-      if (now > 0 && at != null) sub.append(h("span", {text: "Review " + new Date(at).toLocaleDateString(undefined, {month:"short",day:"numeric"})}));
+      if (c.phase !== "diagnostic" && now > 0 && at != null) sub.append(h("span", {text: "Review " + new Date(at).toLocaleDateString(undefined, {month:"short",day:"numeric"})}));
       var fl = flash && flash[s.id];
       if (fl) sub.append(h("span", { class: "chip " + (fl.to > fl.from ? "up" : "down"), text: (fl.to > fl.from ? "▲ " : "▼ ") + fl.from + " to " + fl.to }));
       if (s.recent && s.recent.length) {
@@ -2350,6 +2399,17 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       var legend = h("p", { class: "legend" });
       L.LEVELS.forEach(function (name, i) { legend.append(h("b", { text: String(i) }), " " + name + (i < 5 ? " · " : "")); });
       kids.push(h("details", {class:"scale"}, h("summary", {text:"Level scale"}), legend));
+    }
+    if (c.materialMissing) {
+      var source = h("textarea", {id:"restore-source", rows:4, "aria-label":"Original source text"});
+      kids.push(h("details", {class:"tools"}, h("summary", {text:"Restore missing source text"}),
+        h("p", {text:"Paste your original text to use it again with this lesson."}), source,
+        h("button", {class:"btn small", id:"restore-text", type:"button", text:"Restore text", onclick:function () {
+          var current = cur(), material = L.newMaterial("", source.value);
+          if (!current || current.id !== c.id || !current.materialMissing || !material || S.busy || checkingSend || writing) return;
+          var restored = L.recoverMaterial(current, {id:c.id, material:material});
+          restored.updatedAt = Date.now(); S.courses.set(c.id, restored); save(restored); renderMap(); renderComposer();
+        }})));
     }
     if (c.material) kids.push(h("details", {class:"tools material-view"},
       h("summary", {text:"Your material" + (c.material.name ? " \u00b7 " + c.material.name : "")}),
@@ -2469,6 +2529,8 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   function renderComposer() {
     var c = cur(), now = Date.now();
     if (!c) return;
+    var restore = $("#restore-text");
+    if (restore) restore.disabled = checkingSend || S.busy || !!writing;
     var blocked = checkingSend || S.busy || !ready() || S.pending != null;
     $("#answer").disabled = S.busy || S.pending != null;
     $("#answer").placeholder = S.sample === undefined ? (STANDALONE ? "Connecting…" : "Connecting to Claude…") : "Type your answer";
@@ -2493,6 +2555,8 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     if (SHARED && (S.loadError || S.save === "error")) kids.push(h("div", { class: "notice bad", role: "status" },
       h("span", { text: "Can't reach your Mac. Check Tailscale. Your work is kept here." }),
       h("button", {class:"link", type:"button", text:"Retry", onclick:reconnect})));
+    if (c.materialMissing) kids.push(h("div", {class:"notice", role:"status"},
+      h("span", {text:"The source text is missing from this save. You can restore it in the skill map."})));
     if (S.lessonNotice) kids.push(h("div", {class:"notice info", role:"status"}, h("span", {text:S.lessonNotice})));
     if (S.sample === null) kids.push(h("div", { class: "notice info" }, h("span", { text: STANDALONE
       ? "Connect a model on the home screen to continue. Your map and conversation are still here to read."
@@ -2578,10 +2642,10 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
           return;
         }
         var version = versions.get(c.id), draftVersion = readDraft("base." + c.id);
-        if (row.version !== version || (fromBox && draftVersion && draftVersion !== row.version)) {
-          S.courses.set(c.id, L.normalize(row.topic)); versions.set(c.id, row.version);
+        if (row.version !== version || ((fromBox || $("#answer").value) && draftVersion && draftVersion !== row.version)) {
+          S.courses.set(c.id, L.recoverMaterial(L.normalize(row.topic), c)); versions.set(c.id, row.version);
           S.lessonNotice = "This lesson moved on another device. Read the latest question, then send your answer.";
-          if (S.pending) { $("#answer").value = S.pending; S.pending = null; S.error = null; }
+          if (S.pending) { $("#answer").value = $("#answer").value || S.pending; S.pending = null; S.error = null; }
           rememberAnswer(cur(), true); renderMap(); renderThread(true);
           return;
         }

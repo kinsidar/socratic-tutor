@@ -58,7 +58,7 @@ async function exercise(page, mock) {
   q("#background").value = "Beginner";
   q("#target5").click();
   q("#material-open").click();
-  q("#material").value = "Window functions keep the rows.";
+  q("#material").value = "Let's practice SQL. Window functions keep the rows.";
   q("#start").click();
   q("#stop").click(); // The mock ignores cancellation and delivers its reply anyway.
   await until(() => q("#thread-in .notice button"), "Cancelled opening should offer recovery");
@@ -154,8 +154,28 @@ async function exercise(page, mock) {
   check(q("#connect").hidden && !q("#start").disabled, "Mac supplies the connection");
   q("#topic").value = "Shared lesson"; q("#start").click();
   await until(() => rows.length && q("#save").textContent.includes("Saved on your Mac"), "First device saves on Mac");
+  rows[0].topic.material = "none"; // A save from the affected version.
+  const savedLog = JSON.stringify(rows[0].topic.log);
   await load(host);
   check(!q("#course").hidden, "Standalone reopens its last lesson");
+  check(q("#talk-notice").textContent.includes("source text is missing"), "Damaged topic still loads with its question");
+  q("#restore-source").closest("details").querySelector("summary").click();
+  const source = "I want to study intervals. A perfect fifth spans seven semitones.";
+  q("#restore-source").value = source;
+  q("#restore-text").click();
+  await until(() => rows[0].topic.material.text === source && !q("#restore-source"), "Reattach source on the Mac");
+  check(JSON.stringify(rows[0].topic.log) === savedLog && calls === 1, "Restoring text preserves the conversation");
+  const older = {...rows[0].topic, updatedAt:1, log:[{r:"u",t:"An older question"}]};
+  rows[0].topic.material = "none";
+  await load(host);
+  q("#all-topics").click();
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([JSON.stringify({topics:[older]})], "topics.json", {type:"application/json"}));
+  q("#import-file").files = transfer.files;
+  q("#import-file").dispatchEvent(new Event("change"));
+  await until(() => rows[0].topic.material.text === source && q("#save").textContent.includes("Saved on your Mac"), "Older export restores the source");
+  check(JSON.stringify(rows[0].topic.log) === savedLog && rows[0].topic.updatedAt > older.updatedAt, "Import keeps current progress");
+  q("#resume-topic").click();
   frame.contentWindow.history.back();
   await until(() => !q("#home").hidden, "Browser Back returns to lessons");
   q("#resume-topic").click();

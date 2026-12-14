@@ -52,6 +52,8 @@ Under the subject, choose **Teach from your own notes or text** and paste the te
 - The text is treated as something to teach, never as instructions to the model.
 - A topic started without a text sends exactly the requests it sent before this feature existed.
 
+If a lesson reports missing source text, import an older topic export containing that lesson's original text, or open **Skill map → Restore missing source text** and paste your original. Both paths keep the current conversation and progress.
+
 ## Models it can use
 
 | Service | What you need |

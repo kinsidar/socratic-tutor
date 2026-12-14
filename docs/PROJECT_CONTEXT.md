@@ -82,7 +82,7 @@ Subscription apps use the first protocol. Both paths pass the returned checks th
 
 ### Spaced review and completion
 
-Review intervals begin at 1, 2, 5 or 10 days for levels 2 through 5. Older saves use these defaults. A successful due review multiplies the interval by 2.5 (rounded up, capped at 60 days). A failed due review drops one level and schedules a check in one day. The Home review action selects the oldest due date across lessons. Falling below the target reopens a completed topic.
+Review intervals begin at 1, 2, 5 or 10 days for levels 2 through 5. Older saves use these defaults. A successful due review multiplies the interval by 2.5 (rounded up, capped at 60 days). A failed due review drops one level. Any failed check schedules review in one day if the skill still has level 2 or higher. Levels 0 and 1 are taught in ordinary practice, and diagnostic topics enter the review queue only after placement. The Home review action selects the oldest due date across lessons. Falling below the target reopens a completed topic.
 
 ### Storage
 
