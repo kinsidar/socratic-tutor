@@ -33,8 +33,12 @@ SOFTWARE.
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Socratic Tutor</title>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171f33" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Socratic Tutor">
 <meta name="claude:search" content="Socratic Tutor is a study app that teaches any topic by asking one question at a time. You name a topic, answer a short diagnostic, and a skill map of subskills rated 0 to 5 fills in as you prove what you know. Progress is saved between visits and reviews come due over days. Two panes in an exam blue-book style: the skill map beside the conversation. Similar to a quiz or flashcard tutor.">
 <!-- Installed as a desktop app, the page uses only calls that need no permission (icon, window size, menu, Dock badge). -->
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
@@ -288,11 +292,36 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 @media (prefers-reduced-motion:reduce){
   .thinking i{animation:none;opacity:.6}
 }
+body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
+.bar{padding-top:max(8px,env(safe-area-inset-top))}
+.composer{padding-bottom:max(8px,env(safe-area-inset-bottom))}
+.shared .under{display:none}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#resume{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+#resume-due{white-space:nowrap}
+.body code{overflow-wrap:anywhere}
+#talk-notice .notice{margin:0;align-items:center;gap:8px;padding:0 10px}
+@media(max-width:820px){
+  .returning .shelf{order:-1}
+  .returning .start h1,.returning .lede,.returning .try{display:none}
+  .bar,.composer,.map{padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right))}
+  .cover textarea,.cover #material,.connect input,.connect select,#answer{font-size:16px}
+  button,.pick,.btn,.link,.target label,.own,.tiers button,summary{min-height:44px;min-width:44px}
+  .target label,.own{display:inline-flex;align-items:center}
+  .map.shut{padding-block:0}
+  .map.shut .map-top{margin:0}
+  .typing .bar,.typing .map,.typing #quick,.typing .under{display:none}
+  .typing #course{grid-template-rows:minmax(0,1fr)}
+  .typing #answer{max-height:24dvh}
+}
+@media(max-width:820px) and (max-height:450px){
+  .map.shut #map-head,.talk .under{display:none}
+}
 </style>
 </head>
 <body>
 
-<claude-header class="bar">
+<claude-header class="bar" role="banner">
   <span class="brand"><span class="mark" aria-hidden="true">?</span>Socratic Tutor</span>
   <span class="save" id="save" role="status"></span>
 </claude-header>
@@ -302,7 +331,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     <div class="home-in">
       <div class="start">
         <h1>Learn it by being asked.</h1>
-        <p id="resume" hidden><button class="btn" id="resume-topic" type="button"></button> <span id="resume-due"></span></p>
+
         <p class="lede">Name a topic. The tutor finds out what you already know, then teaches with one question at a time. Levels are earned, never given.</p>
         <div id="home-notice"></div>
         <p class="conn-line" id="conn-line" hidden></p>
@@ -381,6 +410,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       </div>
       <div class="shelf">
         <h2>Your topics</h2>
+        <div id="resume" hidden>
+          <button class="btn" id="resume-topic" type="button"></button>
+          <button class="btn ghost" id="resume-due" type="button" hidden></button>
+        </div>
         <p class="shelf-sub" id="shelf-sub"></p>
         <div id="topics"></div>
         <div class="offer" id="app-offer"></div>
@@ -401,13 +434,14 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       <div class="map-body" id="map-body"></div>
     </aside>
     <div class="talk">
-      <div class="thread" id="thread"><div class="thread-in" id="thread-in" role="log"></div></div>
+      <div class="thread" id="thread"><div class="thread-in" id="thread-in"></div></div>
+      <div id="announcement" class="sr-only" aria-live="polite" aria-atomic="true"></div>
       <div class="composer">
         <div class="composer-in">
           <div id="talk-notice"></div>
           <div class="quick" id="quick"></div>
           <div class="entry">
-            <textarea id="answer" rows="2" placeholder="Type your answer" aria-label="Your answer"></textarea>
+            <textarea id="answer" enterkeyhint="enter" rows="2" placeholder="Type your answer" aria-label="Your answer"></textarea>
             <button class="btn" id="send" type="button">Send</button>
             <button class="btn ghost" id="stop" type="button" hidden>Stop</button>
           </div>
@@ -1315,6 +1349,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   var STANDALONE = !(window.claude && typeof window.claude.use === "function");
   var SHARED = STANDALONE && !!document.querySelector('meta[name="tutor-storage"][content="shared"]');
   if (SHARED) LS_KEY = "socratic-tutor.pending-shared.v1";
+  var checkingSend = false;
   var versions = new Map(), sharedEpoch = 0, refreshing = false, writing = 0, sharedLoaded = false;
 
   var PHASE_LABEL = { diagnostic: "Diagnostic", teaching: "Teaching", assessment: "Final assessment", complete: "Complete" };
@@ -1507,13 +1542,24 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     if (change) {
       opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(change);
     }
+    var controller = new AbortController();
+    opts.signal = controller.signal;
+    var timeout = setTimeout(function () { controller.abort(); }, 10000);
     return fetch("/__tutor/topics", opts).then(function (res) {
       if (!res.ok) throw Error("Mac storage returned " + res.status);
       return res.json();
-    });
+    }).finally(function () { clearTimeout(timeout); });
+  }
+  function syncStatus() {
+    renderSave();
+    if (cur()) renderComposer(); else renderHome();
+  }
+  function reconnect() {
+    if (writing || S.busy) return;
+    if (S.unsynced.size) saveUnsynced(); else refreshShared();
   }
   function refreshShared() {
-    function editing() { return S.busy || writing || S.unsynced.size || S.pending != null || (S.current && $("#answer").value); }
+    function editing() { return S.busy || writing || S.unsynced.size || checkingSend; }
     if (refreshing || editing()) return;
     refreshing = true;
     var epoch = sharedEpoch;
@@ -1527,6 +1573,13 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         if (versions.get(c.id) !== row.version) changed = true;
       });
       if (!changed) return;
+      var current = cur(), changedHere = current && !rows.some(function (r) {
+        return r.topic.id === current.id && r.version === versions.get(current.id);
+      });
+      if (changedHere && ($("#answer").value || S.pending != null || document.activeElement === $("#answer"))) {
+        S.lessonNotice = "This lesson changed on another device. Your draft is here. Check the latest question before sending.";
+        S.loadError = false; syncStatus(); return;
+      }
       versions.clear();
       rows.forEach(function (r) { versions.set(r.topic.id, r.version); });
       S.courses = next;
@@ -1537,15 +1590,17 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         if (c) { S.courses.set(c.id, c); versions.delete(c.id); save(c); }
       });
       sharedLoaded = true; S.loading = false; S.loadError = false;
-      if (S.current && !next.has(S.current)) goHome(); else renderAll();
-    }).catch(function () { S.loading = false; S.loadError = true; renderAll(); })
+      if (S.current && !next.has(S.current)) goHome();
+      else if (changedHere) { renderMap(); renderComposer(); renderThread(false); renderSave(); }
+      else syncStatus();
+    }).catch(function () { S.loading = false; S.loadError = true; syncStatus(); })
       .then(function () { refreshing = false; });
   }
   function saveShared(c) {
     var data = L.serialize(c);
     localPut(data);
     S.unsynced.add(c.id); writing++; sharedEpoch++;
-    S.save = "saving"; renderAll();
+    S.save = "saving"; syncStatus();
     return sharedRequest({ id: c.id, previous: versions.get(c.id) || null, topic: data }).then(function (row) {
       if (row.topic.id !== c.id) {
         var copy = L.normalize(row.topic);
@@ -1553,15 +1608,21 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
           S.courses.set(c.id, L.normalize(row.original.topic)); versions.set(c.id, row.original.version);
         } else { S.courses.delete(c.id); versions.delete(c.id); }
         S.courses.set(copy.id, copy);
-        if (S.current === c.id) S.current = copy.id;
+        if (S.current === c.id) {
+          S.current = copy.id;
+          S.lessonNotice = "Two devices answered this question. Both lessons are saved. You are in the recovered copy.";
+          rememberAnswer(copy); renderMap();
+        }
         S.backupNote = "Two devices changed this topic. Both versions are on the Mac.";
       }
       versions.set(row.topic.id, row.version);
+      if (cur() && cur().id === row.topic.id && $("#answer").value) rememberAnswer(cur(), true);
+      S.loadError = false;
       S.unsynced.delete(c.id); localDrop(c.id);
     }).catch(function () { S.save = "error"; }).then(function () {
       writing--; sharedEpoch++;
       S.save = writing ? "saving" : S.unsynced.size ? "error" : "shared";
-      renderAll();
+      syncStatus();
     });
   }
 
@@ -1616,6 +1677,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     );
   }
   function saveUnsynced() {
+    if (SHARED && writing) return;
     var ids = Array.from(S.unsynced), c = cur();
     if (!SHARED && c && ids.indexOf(c.id) < 0) ids.push(c.id);
     ids.forEach(function (id) { var x = S.courses.get(id); if (x && x.log.length) save(x); });
@@ -1740,10 +1802,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 
   /* Reads a streamed answer: Ollama sends one JSON object per line, the OpenAI format sends "data:" lines. */
   function readStream(res, kind, opts) {
-    var raw = "", cut = false, shown = "", last = 0;
+    var raw = "", cut = false, cliDone = false, shown = "", last = 0;
     function take(obj) {
       if (!obj || typeof obj !== "object") return;
       if (kind === "cli") {
+        if (obj.done) cliDone = true;
         if (typeof obj.delta === "string") raw += obj.delta;
         if (obj.error) throw { code: CLI_CODES[obj.error] ? obj.error : "cli_failed", message: String(obj.detail || "").slice(0, 300) };
         return;
@@ -1778,6 +1841,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       shown = text; last = now;
     }
     function done() {
+      if (SHARED && kind === "cli" && !cliDone) throw { code: "stream_lost" };
       var text = L.stripThink(raw).trim();
       if (!text) throw { code: "empty_completion" };
       show(true);
@@ -1786,7 +1850,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     function broke(e) {
       if (opts.signal && opts.signal.aborted) throw { code: "cancelled" };
       if (e && typeof e.code === "string") throw e;      // an AbortError carries a numeric code, which is not one of ours
-      throw { code: "upstream_error" };
+      throw { code: SHARED ? "stream_lost" : "upstream_error" };
     }
     var ctype = res.headers.get("content-type") || "";
     if (!res.body || (kind === "openai" && ctype.indexOf("application/json") >= 0)) {
@@ -2043,7 +2107,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     else if (SHARED) kids.push(S.loadError ? "Mac unavailable" : "Saved on your Mac");
     else if (S.store === "db") kids.push("Saved to your Claude account");
     else kids.push("Saved in this browser only");
-    box.className = "save" + (bad ? " bad" : "");
+    box.className = "save" + (bad || (SHARED && S.loadError) ? " bad" : "");
     box.replaceChildren.apply(box, kids);
   }
 
@@ -2068,6 +2132,8 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       var sub = h("div", { class: "sub" }, h("span", { text: L.LEVELS[s.level] }));
       if (c.focus === s.id) sub.append(h("span", { class: "chip focus", text: "current focus" }));
       if (L.reviewDue(s, now)) sub.append(h("span", { class: "chip due", text: "review due" }));
+      var at = L.reviewAt(s);
+      if (at != null) sub.append(h("span", {text: "Review " + new Date(at).toLocaleDateString(undefined, {month:"short",day:"numeric"})}));
       var fl = flash && flash[s.id];
       if (fl) sub.append(h("span", { class: "chip " + (fl.to > fl.from ? "up" : "down"), text: (fl.to > fl.from ? "▲ " : "▼ ") + fl.from + " to " + fl.to }));
       if (s.recent && s.recent.length) {
@@ -2111,12 +2177,16 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     var list = Array.from(S.courses.values()).filter(function (c) { return c.log.length; }).sort(function (a, b) { return b.updatedAt - a.updatedAt; });
     var box = $("#topics"), sub = $("#shelf-sub");
     var latest = list[0];
+    $("#home").classList.toggle("returning", !!latest);
     $("#resume").hidden = !latest || S.loading;
     if (latest) {
       $("#resume-topic").textContent = "Continue " + latest.topic;
       $("#resume-topic").onclick = function () { openCourse(latest.id); };
-      var reviews = L.dueList(latest, now).length;
-      $("#resume-due").textContent = reviews ? reviews + (reviews === 1 ? " review due" : " reviews due") : "";
+      var queue = L.reviewQueue(list, now), review = $("#resume-due");
+      review.hidden = !queue.length;
+      review.disabled = !ready() || S.busy || checkingSend;
+      review.textContent = "Review " + queue.length + " due";
+      review.onclick = function () { if (queue.length) { openCourse(queue[0].topic); startReview(queue[0].skill); } };
     }
     if (S.loading) { sub.textContent = "Loading your topics…"; box.replaceChildren(); return; }
     if (!list.length) {
@@ -2207,8 +2277,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     var off = OFF_CODES[S.error] || !ready();
     var copy = STANDALONE ? (COPY_EP[S.error] || COPY[S.error] || COPY_EP.upstream_error) : (COPY[S.error] || COPY.upstream_error);
     if (S.error === "cli_failed" && S.detail) copy += " It said: \u201C" + S.detail + "\u201D";
-    var row = h("div", { class: "notice bad" }, h("span", { text: off && S.error !== "cancelled" ? (STANDALONE ? COPY_EP.off : COPY.off) : copy }));
-    if (ready()) row.append(h("button", { class: "btn small", type: "button", text: "Try again", onclick: function () { var t = S.pending; S.pending = null; S.error = null; send(t); } }));
+    if (SHARED && ["launcher_gone", "unreachable", "stream_lost"].includes(S.error)) {
+      off = false; copy = "Can't reach your Mac. Check that Tailscale is connected and the Mac is awake. Your answer is kept.";
+    }
+    var row = h("div", { class: "notice bad", role: "alert" }, h("span", { text: off && S.error !== "cancelled" ? (STANDALONE ? COPY_EP.off : COPY.off) : copy }));
+    if (ready()) row.append(h("button", { class: "btn small", type: "button", text: "Try again", onclick: function () { var t = S.pending; send(t); } }));
     if (c.log.length) row.append(h("button", { class: "btn small ghost", type: "button", text: "Edit my answer", onclick: function () {
       var box = $("#answer"); box.value = S.pending || ""; S.pending = null; S.error = null; renderCourse(); grow(); box.focus();
     } }));
@@ -2218,7 +2291,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   function renderThread(stick) {
     var c = cur(), box = $("#thread-in"), th = $("#thread");
     if (!c) return;
-    var near = th.scrollHeight - th.scrollTop - th.clientHeight < 90, kids = [];
+    var pos = th.scrollTop, kids = [];
     S.liveBody = null;
     c.log.forEach(function (t) { kids.push(msg(t.r === "a" ? "tutor" : "you", t.t).el); });
     if (S.pending != null) {
@@ -2234,20 +2307,39 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         h("span", { text: "Every subskill reached level " + c.target + " and you passed the final assessment. Reviews will still come due, so check back." })));
     }
     box.replaceChildren.apply(box, kids);
-    if (stick || near) th.scrollTop = th.scrollHeight;
+    if (stick) positionQuestion(); else th.scrollTop = pos;
+  }
+  function positionQuestion() {
+    var th = $("#thread"), replies = th.querySelectorAll(".msg.tutor"), last = replies[replies.length - 1];
+    if (!last || S.error) { th.scrollTop = th.scrollHeight; return; }
+    var firstLine = th.scrollTop + last.getBoundingClientRect().top - th.getBoundingClientRect().top;
+    th.scrollTop = Math.min(firstLine, th.scrollHeight - th.clientHeight);
   }
   function paintLive(quiet) {
     if (!S.liveBody) return;
     var th = $("#thread"), near = th.scrollHeight - th.scrollTop - th.clientHeight < 90;
     if (S.live) S.liveBody.replaceChildren(md(S.live)); else S.liveBody.replaceChildren(thinking());
-    if (!quiet && near) th.scrollTop = th.scrollHeight;
+    if (!quiet && near) positionQuestion();
   }
 
+  function guardChips() {
+    var draft = !!$("#answer").value.trim();
+    $("#quick").querySelectorAll("button").forEach(function (b) {
+      b.disabled = draft || S.busy || checkingSend || !ready() || S.pending != null || !cur().log.length;
+    });
+  }
+  function startReview(skill) {
+    if ($("#answer").value.trim()) {
+      S.lessonNotice = "You have a draft for this question. Send or clear it before starting a review.";
+      renderComposer(); return;
+    }
+    send(L.reviewCommand(skill));
+  }
   function renderComposer() {
     var c = cur(), now = Date.now();
     if (!c) return;
-    var blocked = S.busy || !ready() || S.pending != null;
-    $("#answer").disabled = blocked;
+    var blocked = checkingSend || S.busy || !ready() || S.pending != null;
+    $("#answer").disabled = S.busy || S.pending != null;
     $("#answer").placeholder = S.sample === undefined ? (STANDALONE ? "Connecting…" : "Connecting to Claude…") : "Type your answer";
     $(".tiers").classList.toggle("fixed", STANDALONE);
     $("#send").hidden = S.busy; $("#send").disabled = blocked;
@@ -2257,22 +2349,26 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     ["I don't know", "Just tell me", "Easier", "Harder"].forEach(function (label) {
       chips.push(h("button", { class: "pick", type: "button", text: label, disabled: blocked || !c.log.length, onclick: function () { send(label); } }));
     });
-    quick.replaceChildren.apply(quick, chips);
+    quick.replaceChildren.apply(quick, chips); guardChips();
 
     var note = $("#talk-notice"), kids = [], due = L.dueList(c, now);
+    if (SHARED && (S.loadError || S.save === "error")) kids.push(h("div", { class: "notice bad", role: "status" },
+      h("span", { text: "Can't reach your Mac. Check Tailscale. Your work is kept here." }),
+      h("button", {class:"link", type:"button", text:"Retry", onclick:reconnect})));
+    if (S.lessonNotice) kids.push(h("div", {class:"notice info", role:"status"}, h("span", {text:S.lessonNotice})));
     if (S.sample === null) kids.push(h("div", { class: "notice info" }, h("span", { text: STANDALONE
       ? "Connect a model on the home screen to continue. Your map and conversation are still here to read."
       : "The tutor asks its questions through Claude. Open this page in Claude to continue. Your map and conversation are still here to read." })));
     else if (due.length && !blocked && c.phase !== "diagnostic") kids.push(h("div", { class: "notice" },
-      h("span", { text: (due.length === 1 ? "1 subskill is" : due.length + " subskills are") + " due for review: " + due.map(function (s) { return s.name; }).join(", ") + "." }),
-      h("button", { class: "btn small", type: "button", text: "Start review", onclick: function () { send("I'm back. Review what is due before we continue."); } })));
+      h("span", { text: due.length + (due.length === 1 ? " review due" : " reviews due") }),
+      h("button", { class: "link", type: "button", text: "Start review", onclick: function () { startReview(due[0]); } })));
     note.replaceChildren.apply(note, kids);
 
     TIERS.forEach(function (t) { var b = $("#tier-" + t.id); if (b) b.setAttribute("aria-pressed", S.tier === t.id ? "true" : "false"); });
     $("#model").textContent = modelLine();
   }
 
-  function renderCourse(stick) { renderMap(); renderThread(stick !== false); renderComposer(); }
+  function renderCourse(stick) { renderMap(); renderComposer(); renderThread(stick !== false); }
   function renderAll() {
     $("#home").hidden = !!S.current;
     $("#course").hidden = !S.current;
@@ -2283,11 +2379,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 
   /* ---------- Actions ---------- */
   function openCourse(id) {
-    S.current = id; S.pending = null; S.error = null; S.flash = null; S.answered = null;
+    S.lessonNotice = ""; S.current = id; S.pending = null; S.error = null; S.flash = null; S.answered = null;
     S.confirmDelete = false; S.copyText = null; S.copied = false; S.mapOpen = false;
     $("#answer").value = S.answerDrafts.get(id) || readDraft("answer." + id) || "";
     renderAll();
-    if ($("#answer").value) grow(); else $("#answer").style.height = "";
+    grow(); positionQuestion();
   }
   function goHome() {
     if (S.ctl) S.ctl.abort();
@@ -2298,12 +2394,37 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     renderAll();
   }
 
-  function send(text) {
+  async function send(text, fromBox) {
     var c = cur();
     text = String(text || "").trim();
-    if (!c || !text || S.busy || !ready()) return;
+    if (!c || !text || checkingSend || S.busy || !ready()) return;
+    if (SHARED && c.log.length) {
+      checkingSend = true; sharedEpoch++;
+      renderComposer();
+      try {
+        var rows = await sharedRequest(), row = rows.find(function (r) { return r.topic.id === c.id; });
+        if (cur() !== c) return;
+        if (!row) {
+          S.lessonNotice = "This lesson was deleted on another device. Your draft is here to copy.";
+          return;
+        }
+        var version = versions.get(c.id), draftVersion = readDraft("base." + c.id);
+        if (row.version !== version || (fromBox && draftVersion && draftVersion !== row.version)) {
+          S.courses.set(c.id, L.normalize(row.topic)); versions.set(c.id, row.version);
+          S.lessonNotice = "This lesson moved on another device. Read the latest question, then send your answer.";
+          if (S.pending) { $("#answer").value = S.pending; S.pending = null; S.error = null; }
+          rememberAnswer(cur(), true); renderMap(); renderThread(true);
+          return;
+        }
+        if (fromBox && $("#answer").value.trim() !== text) return;
+      } catch (e) { S.loadError = true; return; }
+      finally { checkingSend = false; syncStatus(); }
+    }
+    if (fromBox) { $("#answer").value = ""; grow(); }
+    S.lessonNotice = "";
     var id = c.id, ctl = new AbortController(), asked = S.tier;
     S.pending = text; S.error = null; S.flash = null; S.busy = true; S.live = ""; S.ctl = ctl; S.copied = false; S.sentAt = Date.now();
+    if (fromBox && c.log.length) rememberAnswer(c);
     renderCourse(true); renderSave();
     var ask = S.sample, outside = S.via === "endpoint";
     // A subscription app runs a frontier model: it gets Claude's own protocol, one request a turn. Other connected models get the stricter one.
@@ -2354,7 +2475,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
           $("#topic").value = ""; $("#background").value = ""; showMaterial(false);
           writeDraft("setup", "");
         }
-        S.pending = null; S.flash = out.changes;
+        $("#announcement").textContent = got.say;
+        S.pending = null;
+        if (fromBox || readDraft("answer." + id) === text) rememberAnswer(out.course);
+        S.flash = out.changes;
         var tier = res.modelTierApplied;
         if (!outside) S.answered = { model: typeof res.modelApplied === "string" ? res.modelApplied : "", asked: MODELS[asked], tier: tier === "quick" || tier === "complex" || tier === "default" ? tier : TIER_OF[asked] };
       }
@@ -2374,9 +2498,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   function submitAnswer() {
     var box = $("#answer"), text = box.value.trim();
     if (!text || S.busy || !ready() || S.pending != null) return;
-    box.value = ""; grow();
-    rememberAnswer(cur());
-    send(text);
+    send(text, true);
   }
   function grow() {
     var box = $("#answer");
@@ -2573,12 +2695,13 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 
   // The form stays intact during the first question. Session storage also recovers it on reload.
   function readDraft(key) {
-    try { return sessionStorage.getItem("socratic-tutor.draft." + key); } catch (e) { return null; }
+    try { return localStorage.getItem("socratic-tutor.draft." + key) || sessionStorage.getItem("socratic-tutor.draft." + key); } catch (e) { return null; }
   }
   function writeDraft(key, value) {
     try {
-      if (value) sessionStorage.setItem("socratic-tutor.draft." + key, value);
-      else sessionStorage.removeItem("socratic-tutor.draft." + key);
+      sessionStorage.removeItem("socratic-tutor.draft." + key);
+      if (value) localStorage.setItem("socratic-tutor.draft." + key, value);
+      else localStorage.removeItem("socratic-tutor.draft." + key);
     } catch (e) {} // Navigation in this page still works when storage is blocked.
   }
   function rememberSetup() {
@@ -2598,13 +2721,27 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       showMaterial(true);
     }
   }
-  function rememberAnswer(c) {
+  function rememberAnswer(c, adoptVersion) {
     var text = $("#answer").value || S.pending || "";
     if (text) S.answerDrafts.set(c.id, text); else S.answerDrafts.delete(c.id);
     writeDraft("answer." + c.id, text);
+    if (SHARED && (adoptVersion || !text || !readDraft("base." + c.id))) writeDraft("base." + c.id, text ? versions.get(c.id) || "" : "");
   }
 
   /* ---------- Wiring ---------- */
+  document.body.classList.toggle("shared", SHARED);
+  function fitViewport() {
+    var view = window.visualViewport;
+    if (!view || view.scale !== 1) return;
+    var wasNear = $("#thread").scrollHeight - $("#thread").clientHeight - $("#thread").scrollTop < 30;
+    document.documentElement.style.setProperty("--app-height", Math.round(view.height) + "px");
+    document.body.classList.toggle("typing", narrow() && document.activeElement === $("#answer") && view.height < 550);
+    if (cur() && wasNear) positionQuestion();
+  }
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", fitViewport);
+  $("#answer").addEventListener("focus", fitViewport);
+  $("#answer").addEventListener("blur", function () { document.body.classList.remove("typing"); });
+  fitViewport();
   restoreSetup();
   window.addEventListener("pagehide", function () {
     rememberSetup();
@@ -2649,9 +2786,14 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   $("#import-file").addEventListener("change", function () { var f = this.files && this.files[0]; this.value = ""; if (f) importTopics(f); });
   $("#send").addEventListener("click", submitAnswer);
   $("#stop").addEventListener("click", function () { if (S.ctl) S.ctl.abort(); });
-  $("#answer").addEventListener("input", grow);
+  $("#answer").addEventListener("input", function () { grow(); if (cur()) rememberAnswer(cur()); guardChips(); });
+  $("#new").addEventListener("input", rememberSetup);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { rememberSetup(); if (cur() && cur().log.length) rememberAnswer(cur()); }
+    else if (SHARED) reconnect();
+  });
   $("#answer").addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitAnswer(); }
+    if (e.key === "Enter" && !e.isComposing && (e.metaKey || e.ctrlKey || (!e.shiftKey && !matchMedia("(pointer: coarse)").matches))) { e.preventDefault(); submitAnswer(); }
   });
   TIERS.forEach(function (t) {
     var b = $("#tier-" + t.id);
@@ -2664,8 +2806,9 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   if (SHARED) {
     S.conn = { service: "cli-codex", kind: "cli", cli: "codex", model: "" };
     S.via = "endpoint"; S.sample = endpointSample;
-    window.addEventListener("focus", refreshShared);
-    setInterval(function () { if (!document.hidden) refreshShared(); }, 15000);
+    window.addEventListener("focus", reconnect);
+    window.addEventListener("online", reconnect);
+    setInterval(function () { if (!document.hidden) reconnect(); }, 15000);
   } else if (STANDALONE) startStandalone();
   else use("sample").then(function (fn) {
     S.sample = typeof fn === "function" ? fn : null; S.via = S.sample ? "claude" : null; renderAll();
