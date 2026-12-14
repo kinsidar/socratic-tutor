@@ -317,6 +317,13 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
 @media(max-width:820px) and (max-height:450px){
   .map.shut #map-head,.talk .under{display:none}
 }
+.feedback,.momentum{color:var(--muted);font-size:13px}
+.momentum{display:none}
+.actions{position:relative}
+.actions summary{cursor:pointer;display:flex;align-items:center;padding-inline:10px;color:var(--accent)}
+.action-list{position:absolute;bottom:100%;left:0;background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:6px;min-width:138px;z-index:2;box-shadow:0 3px 12px #14213d26}
+.action-list button{display:block;width:100%;margin:2px 0;text-align:left}
+@media(max-width:820px){.map.shut .momentum{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 </style>
 </head>
 <body>
@@ -610,6 +617,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   function newMaterial(name, text) {
     var t = tidy(text), cut = false;
     if (!t) return null;
+    if (["wrap up", "warm up", "resume practice"].includes(t)) return "none";
     if (/^start review of [^:]+:/.test(t) || t === "i'm back. review what is due before we continue.") return "none";
     if (utf8(t) > MATERIAL_MAX) {
       cut = true;
@@ -996,11 +1004,17 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       });
       if (Number.isInteger(s.ivl) && s.ivl >= 1 && s.ivl <= 60) c.subskills[c.subskills.length - 1].ivl = s.ivl;
     });
+    if (raw.session === "recall" || raw.session === "rest") c.session = raw.session;
+    ["asked", "practice"].forEach(function (field) {
+      if (c.subskills.some(function (s) { return s.id === raw[field]; })) c[field] = raw[field];
+    });
     if (raw.focus != null && c.subskills.some(function (s) { return s.id === String(raw.focus); })) c.focus = String(raw.focus);
     (Array.isArray(raw.notes) ? raw.notes : []).slice(-12).forEach(function (n) { if (typeof n === "string" && n.trim()) c.notes.push(clip(n.trim(), 240)); });
     (Array.isArray(raw.log) ? raw.log : []).forEach(function (t) {
       if (!t || (t.r !== "u" && t.r !== "a") || typeof t.t !== "string" || !t.t.trim()) return;
-      c.log.push({ r: t.r, t: clip(t.t, 8000), at: intOr(t.at, 0) });
+      var entry = { r: t.r, t: clip(t.t, 8000), at: intOr(t.at, 0) };
+      if (t.r === "u" && typeof t.feedback === "string" && t.feedback) entry.feedback = clip(t.feedback, 700);
+      c.log.push(entry);
     });
     if (raw.material && typeof raw.material === "object" && typeof raw.material.text === "string") {
       var m = newMaterial(raw.material.name, raw.material.text);
@@ -1063,7 +1077,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   }
 
   /* Returns a new topic with the exchange recorded and the tutor's update applied. */
-  function commitTurn(c, learnerText, say, update, now) {
+  function commitTurn(c, learnerText, say, update, now, planned) {
     var next = clone(c);
     next.turn += 1;
     var changes = applyUpdate(next, update, now);
@@ -1071,7 +1085,29 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
         (!next.subskills.length || skillsAtGoal(next) !== next.subskills.length)) next.phase = "teaching";
     if (next.phase === "diagnostic" && next.subskills.length && next.turn > DIAG_QUESTIONS + 1) next.phase = "teaching";
     if (next.subskills.length && !next.focus) next.focus = next.subskills[0].id;
-    next.log.push({ r: "u", t: clip(learnerText, 8000), at: now }, { r: "a", t: clip(say, 8000), at: now });
+    delete next.asked; delete next.practice;
+    if (planned && next.subskills.some(function (s) { return s.id === planned.id; })) {
+      next.asked = planned.id;
+      if (planned.practice) next.practice = planned.practice;
+    }
+    if (learnerText === "Wrap up") next.session = "recall";
+    else if (c.session === "recall" && !plainCase(learnerText)) next.session = "rest";
+    else if (c.session === "rest" || learnerText === "Warm up") delete next.session;
+    var answer = { r: "u", t: clip(learnerText, 8000), at: now };
+    var feedback = checkList(update && update.checked).map(function (k) {
+      var s = next.subskills.find(function (sk) { return sk.id === k.id; });
+      if (!s || !["pass","partial","fail"].includes(k.result)) return "";
+      var label = k.result === "fail" ? "Not yet" : k.result === "partial" ? "Partly correct" :
+        k.unprompted === false ? "Correct with help" : "Correct";
+      var change = changes[s.id], detail = "";
+      if (change) detail = " (level " + change.from + " to " + change.to + ")";
+      else if (k.result === "pass" && k.unprompted !== false && s.level < next.target) {
+        detail = " (" + s.passes + "/" + passesNeeded(s) + " passes)";
+      }
+      return label + " \u00b7 " + s.name + detail;
+    }).filter(Boolean);
+    if (feedback.length) answer.feedback = clip(feedback.join(" / "), 700);
+    next.log.push(answer, { r: "a", t: clip(say, 8000), at: now });
     next.updatedAt = now;
     return { course: next, changes: changes };
   }
@@ -1096,6 +1132,56 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     return queue.sort(function (a, b) { return reviewAt(a.skill) - reviewAt(b.skill); });
   }
   function reviewCommand(s) { return "Start review of " + s.id + ": " + s.name; }
+
+  // Plan the next question, independently of the skill whose answer is being marked.
+  function nextTarget(c, text, now) {
+    var skills = c.subskills, focus = skills.find(function (s) { return s.id === (c.practice || c.focus); });
+    if (!focus || text === "Wrap up" || c.session === "recall" || text === "Warm up") return null;
+    var explicit = skills.find(function (s) { return text === reviewCommand(s); });
+    if (explicit) return { id: explicit.id, why: "review", practice: focus.id };
+    if (c.phase !== "teaching") return null;
+    var current = c.asked || c.focus;
+    if (helpRequest(text) || plainCase(text) === "wrong") return {id: current, why:"retry", practice:focus.id};
+    var due = dueList(c, now).find(function (s) { return s.id !== current || !c.asked; });
+    if (due) return {id:due.id, why:"review", practice:focus.id};
+    if (focus.level >= c.target) focus = skills.find(function (s) { return s.level < c.target; });
+    if (!focus) return null;
+    if (c.turn % 4 === 0) {
+      var mixed = skills.filter(function (s) { return s.id !== focus.id && s.id !== current && s.level >= 2; })
+        .sort(function (a, b) { return (a.lastTurn || 0) - (b.lastTurn || 0); })[0];
+      if (mixed) return {id:mixed.id, why:"mixed practice", practice:focus.id};
+    }
+    return {id:focus.id, why:"practice"};
+  }
+
+  function teachingNote(c, text, target) {
+    if (text === "Wrap up") return "End this session with one recall prompt. Ask for two or three ideas from memory, without listing them.";
+    if (c.session === "recall" && !plainCase(text)) return "Close this session. Correct any omissions in the recall, update covered, and finish without another question.";
+    if (text === "Warm up") return "Ask for one idea from last session from memory, without showing the summary.";
+    if (text === "Resume practice") return "Ask a fresh practice question. This is navigation, not an answer.";
+    if (!c.subskills.length) return "";
+    var skill = c.subskills.find(function (s) { return s.id === (target ? target.id : c.focus); });
+    var note = "Mark only what the previous question tested" + (c.asked ? " (" + c.asked + ")" : "") + ". ";
+    if (c.phase === "diagnostic" && !target) return note + "Place only skills demonstrated in this diagnostic. Use a prediction or explanation to uncover a misconception.";
+    if (c.session === "recall") return note + "Keep the free-recall prompt open.";
+    if (target && skill) note += "Ask the NEXT question on " + skill.id + " (" + skill.name + ", " + target.why + "). ";
+    if (helpRequest(text) && skill) {
+      var steps = 1;
+      for (var i = c.log.length - 1; i >= 0; i--) {
+        if (c.log[i].r !== "u") continue;
+        if (!helpRequest(c.log[i].t)) break;
+        steps++;
+      }
+      if (/tell me|explain/i.test(text) || steps >= 3 || (skill.level <= 1 && steps >= 2)) {
+        return note + "Show a short worked example, then ask the learner to solve a parallel example. Mark the assisted response as prompted.";
+      }
+      return note + (steps === 1 ? "Give the smallest hint: point to the relevant idea." : "Show only the first step.") + " Ask for another attempt.";
+    }
+    if (skill && skill.level <= 1 && skill.recent.slice(-2).join("") === "ff") note += "Show a parallel worked example and ask for its final step. ";
+    else if (skill && skill.level >= 4) note += "Use a fresh context or an edge case without hints. ";
+    else if (skill && skill.level >= 2) note += "If stuck, offer a partially worked problem. ";
+    return note + "Start feedback with a plain judgement and one specific reason. Confirm a right answer before asking for a justification.";
+  }
 
   function skillsAtGoal(c) {
     return c.subskills.filter(function (s) { return s.level >= c.target; }).length;
@@ -1125,7 +1211,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   }
 
   /* The last thing the model reads. Smaller models follow what is said here far better than rules stated once at the top. */
-  function reminder(c, strict, graded) {
+  function reminder(c, strict, graded, target) {
     var tail = "the " + MARK + " line and the JSON object";
     var over = c.turn >= DIAG_QUESTIONS;
     if (strict) {
@@ -1134,7 +1220,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
         "2. The " + MARK + " line, then the JSON object. It must list \"subskills\" (4-10 of them) and set \"focus\".",
         "3. The " + MSG + " line, then a short message to the learner that ends with your first diagnostic question. Do not list the subskills in it; the app shows them.)"].join("\n");
       var inFocus = null;
-      c.subskills.forEach(function (x) { if (x.id === c.focus) inFocus = x; });
+      c.subskills.forEach(function (x) { if (x.id === (target ? target.id : c.focus)) inFocus = x; });
       var message = c.phase === "complete" ? "your message to the learner."
         : c.phase === "assessment" ? "your message to the learner. This is the final assessment: no praise, one question per message, at least one on each subskill and one problem that combines them. When the learner has passed, set \"phase\" to \"complete\" and name their weakest areas; if they fail, set \"phase\" to \"teaching\". One question only."
         : c.phase !== "diagnostic" ? "your message to the learner. " + (inFocus ? "Work on subskill " + inFocus.id + " (" + inFocus.name + "), now at level " + inFocus.level + " of " + c.target + ". " : "") +
@@ -1234,17 +1320,18 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     var out = update && typeof update === "object" ? clone(update) : {};
     verdict = plainCase(learnerText) || verdict;
     if (helpRequest(learnerText) && !verdict) verdict = "none";
+    if (c.session === "recall") verdict = "none";
     var result = { correct: "pass", partly: "partial", wrong: "fail" }[verdict];
     var checks = [], seen = new Set(), skills = new Map(c.subskills.map(function (s) { return [s.id, s]; }));
     var levels = {}, proposed = out.levels || {};
     var aided = helpRequest(lastLearner(c));
     if (verdict !== "none") checkList(out.checked).forEach(function (k) {
-      if (!k || !skills.has(k.id) || seen.has(k.id) || !["pass", "partial", "fail"].includes(k.result)) return;
+      if (!k || (c.asked && k.id !== c.asked) || !skills.has(k.id) || seen.has(k.id) || !["pass", "partial", "fail"].includes(k.result)) return;
       seen.add(k.id);
       if (result === "fail" || (result === "partial" && k.result === "pass")) k.result = result;
       checks.push(k);
     });
-    if (!checks.length && c.phase === "teaching" && result && skills.has(c.focus)) checks.push({ id: c.focus, result: result });
+    if (!checks.length && (c.phase === "teaching" || c.asked) && result && skills.has(c.asked || c.focus)) checks.push({ id: c.asked || c.focus, result: result });
     checks.forEach(function (k) { if (aided && k.result === "pass") k.unprompted = false; });
     if (checks.length) out.checked = checks; else delete out.checked;
 
@@ -1300,13 +1387,15 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   /* The turns the model reads: rules and state first, recent history, then the learner's new message. */
   function buildInput(c, learnerText, now, opts) {
     var strict = !!(opts && opts.verdict);
+    var target = nextTarget(c, learnerText, now);
+    var note = teachingNote(c, learnerText, target);
     var msgs = [{ role: "user", content: rulesFor(strict) + (c.material ? "\n\n" + materialBlock(c, learnerText, now, opts && opts.room) : "") +
       "\n\nAPP STATE (authoritative; the app rewrites it before every message)\n" + JSON.stringify(stateFor(c, now), null, 1) }];
     c.log.slice(-HISTORY).forEach(function (t) {
       msgs.push({ role: t.r === "a" ? "assistant" : "user", content: clip(t.t, 3000) });
     });
-    msgs.push({ role: "user", content: clip(learnerText, 6000) + "\n\n" + reminder(c, strict, strict && VERDICTS[opts.graded] ? opts.graded : null) +
-      (!c.material ? "" : !c.subskills.length ? "\n(App reminder: take the subskills from the learner's material, not from the subject at large.)"
+    msgs.push({ role: "user", content: clip(learnerText, 6000) + "\n\n" + reminder(c, strict, strict && VERDICTS[opts.graded] ? opts.graded : null, target) +
+      (note ? "\n(Turn instructions: " + note + ")" : "") + (!c.material ? "" : !c.subskills.length ? "\n(App reminder: take the subskills from the learner's material, not from the subject at large.)"
         : strict ? "\n(App reminder: unless the learner said \"just tell me\" or has failed this point 2-3 times, your message must not state or quote what the material says about the point in question. Ask, so that the learner recalls it.)" : "") });
     return msgs;
   }
@@ -1331,7 +1420,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   root.TutorLogic = {
     MARK: MARK, MSG: MSG, PHASES: PHASES, LEVELS: LEVELS, HISTORY: HISTORY, RULES: RULES,
     clone: clone, splitReply: splitReply, parseTail: parseTail, newCourse: newCourse, openingMessage: openingMessage,
-    normalize: normalize, applyUpdate: applyUpdate, commitTurn: commitTurn, reviewAt: reviewAt, reviewDue: reviewDue, dueList: dueList, reviewQueue: reviewQueue, reviewCommand: reviewCommand, passesNeeded: passesNeeded,
+    normalize: normalize, applyUpdate: applyUpdate, commitTurn: commitTurn, nextTarget: nextTarget, reviewAt: reviewAt, reviewDue: reviewDue, dueList: dueList, reviewQueue: reviewQueue, reviewCommand: reviewCommand, passesNeeded: passesNeeded,
     skillsAtGoal: skillsAtGoal, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
     stripThink: stripThink, plainMath: plainMath, needsRepair: needsRepair, buildStateRequest: buildStateRequest, mergeUpdates: mergeUpdates, applyVerdict: applyVerdict, plainCase: plainCase,
     buildGradeRequest: buildGradeRequest, parseGrade: parseGrade, gradeFirst: gradeFirst, dropPraise: dropPraise, flatten: flatten,
@@ -1593,6 +1682,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       if (S.current && !next.has(S.current)) goHome();
       else if (changedHere) { renderMap(); renderComposer(); renderThread(false); renderSave(); }
       else syncStatus();
+      restoreView();
     }).catch(function () { S.loading = false; S.loadError = true; syncStatus(); })
       .then(function () { refreshing = false; });
   }
@@ -1609,7 +1699,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
         } else { S.courses.delete(c.id); versions.delete(c.id); }
         S.courses.set(copy.id, copy);
         if (S.current === c.id) {
-          S.current = copy.id;
+          S.current = copy.id; setView({topic:copy.id, map:S.mapOpen}, true); writeDraft("lastTopic", copy.id);
           S.lessonNotice = "Two devices answered this question. Both lessons are saved. You are in the recovered copy.";
           rememberAnswer(copy); renderMap();
         }
@@ -1650,7 +1740,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       if (!S.col) S.store = "local";
     }).then(function () {
       addLocals();
-      S.loading = false; renderAll();
+      S.loading = false; renderAll(); restoreView();
     });
   }
 
@@ -2132,6 +2222,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       var sub = h("div", { class: "sub" }, h("span", { text: L.LEVELS[s.level] }));
       if (c.focus === s.id) sub.append(h("span", { class: "chip focus", text: "current focus" }));
       if (L.reviewDue(s, now)) sub.append(h("span", { class: "chip due", text: "review due" }));
+      if (s.passes && s.level < c.target) sub.append(h("span", {text:s.passes + "/" + L.passesNeeded(s) + " passes"}));
       var at = L.reviewAt(s);
       if (at != null) sub.append(h("span", {text: "Review " + new Date(at).toLocaleDateString(undefined, {month:"short",day:"numeric"})}));
       var fl = flash && flash[s.id];
@@ -2226,7 +2317,12 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     toggle.setAttribute("aria-expanded", String(S.mapOpen));
     toggle.textContent = S.mapOpen ? "Back to question" : "Show skill map";
     head.replaceChildren(h("h2", { text: c.topic }), meta);
-    if (c.subskills.length) head.append(totalBar(c));
+    if (c.subskills.length) {
+      head.append(totalBar(c));
+      var focus = c.subskills.find(function (s) { return s.id === (c.asked || c.focus); });
+      if (focus) head.append(h("small", {class:"momentum", text:L.skillsAtGoal(c) + "/" + c.subskills.length +
+        " at goal \u00b7 " + focus.name + " \u00b7 " + (focus.level < c.target ? focus.passes + "/" + L.passesNeeded(focus) + " passes" : "level " + focus.level)}));
+    }
 
     var kids = [];
     if (!c.subskills.length) kids.push(h("p", { class: "waiting", text: "The tutor is breaking this topic into subskills. The map appears with its first question." }));
@@ -2293,7 +2389,11 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     if (!c) return;
     var pos = th.scrollTop, kids = [];
     S.liveBody = null;
-    c.log.forEach(function (t) { kids.push(msg(t.r === "a" ? "tutor" : "you", t.t).el); });
+    c.log.forEach(function (t) {
+      var row = msg(t.r === "a" ? "tutor" : "you", t.t).el;
+      if (t.feedback) row.append(h("small", {class:"feedback", text:t.feedback}));
+      kids.push(row);
+    });
     if (S.pending != null) {
       kids.push(msg("you", S.pending).el);
       if (S.busy) {
@@ -2346,9 +2446,16 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     $("#stop").hidden = !S.busy;
 
     var quick = $("#quick"), chips = [];
-    ["I don't know", "Just tell me", "Easier", "Harder"].forEach(function (label) {
-      chips.push(h("button", { class: "pick", type: "button", text: label, disabled: blocked || !c.log.length, onclick: function () { send(label); } }));
-    });
+    function action(label) {
+      return h("button", {class:"pick", type:"button", text:label, onclick:function () { send(label); }});
+    }
+    chips.push(action("Hint"));
+    if (c.session === "rest") chips.push(action("Resume practice"));
+    if (c.phase !== "diagnostic" && !L.dueList(c, now).length && now - c.updatedAt >= 12 * 3600000 && c.session !== "recall") chips.push(action("Warm up"));
+    var more = h("details", {class:"actions"}, h("summary", {text:"More"}));
+    var options = h("div", {class:"action-list"});
+    ["I don't know","Just tell me","Easier","Harder","Wrap up"].forEach(function (label) { options.append(action(label)); });
+    more.append(options); chips.push(more);
     quick.replaceChildren.apply(quick, chips); guardChips();
 
     var note = $("#talk-notice"), kids = [], due = L.dueList(c, now);
@@ -2378,20 +2485,51 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   }
 
   /* ---------- Actions ---------- */
-  function openCourse(id) {
+  // Standalone navigation has a Home entry underneath the lesson and the map.
+  // The artifact container owns its own Back action.
+  var restoreNavigation = STANDALONE;
+  function navState() {
+    try { return history.state && history.state.tutorView; } catch (e) { return null; }
+  }
+  function setView(view, replace) {
+    if (!STANDALONE) return;
+    try { history[replace ? "replaceState" : "pushState"]({tutorView:view}, ""); } catch (e) {}
+  }
+  function restoreView() {
+    if (!restoreNavigation || S.loading || S.loadError) return;
+    restoreNavigation = false;
+    var view = navState(), id = view ? view.topic : readDraft("lastTopic");
+    if (!id || !S.courses.has(id)) return;
+    if (!view) setView({home:true}, true);
+    openCourse(id, !!view);
+    if (view && view.map) { S.mapOpen = true; renderMap(); }
+  }
+  function openCourse(id, fromHistory) {
+    if (STANDALONE) {
+      if (!fromHistory) {
+        if (!navState()) setView({home:true}, true);
+        setView({topic:id}, false);
+      }
+      writeDraft("lastTopic", id);
+    }
     S.lessonNotice = ""; S.current = id; S.pending = null; S.error = null; S.flash = null; S.answered = null;
     S.confirmDelete = false; S.copyText = null; S.copied = false; S.mapOpen = false;
     $("#answer").value = S.answerDrafts.get(id) || readDraft("answer." + id) || "";
     renderAll();
     grow(); positionQuestion();
   }
-  function goHome() {
+  function goHome(fromHistory) {
+    if (STANDALONE) {
+      writeDraft("lastTopic", "");
+      if (fromHistory !== true) setView({home:true}, true);
+    }
     if (S.ctl) S.ctl.abort();
     var c = cur();
     if (c && c.log.length) rememberAnswer(c);
     if (c && !c.log.length) S.courses.delete(c.id);
     S.current = null; S.pending = null; S.error = null; S.flash = null;
     renderAll();
+    if (!$("#resume").hidden) $("#resume-topic").focus({preventScroll:true});
   }
 
   async function send(text, fromBox) {
@@ -2432,6 +2570,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     // How much of the learner's own text a request can carry: a lot for Claude, a subscription app or a hosted service, a little for a model on this computer.
     var room = !outside || (S.conn && (S.conn.kind === "cli" || S.conn.service === "openrouter" || S.conn.service === "openai")) ? "large" : "small";
     var tick = outside ? setInterval(function () { if (S.ctl === ctl && S.current === id && !S.live) paintLive(true); }, 5000) : null;
+    var requestTime = Date.now(), planned = L.nextTarget(c, text, requestTime);
     var given = null;   // the grade a connected model gave the answer before replying
     var opts = { cache: false, signal: ctl.signal,
       onText: function (u) {
@@ -2441,14 +2580,14 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       } };
     if (!outside) { opts.modelTier = TIER_OF[asked]; opts.model = MODELS[asked]; }
     // A connected model grades the answer first, in a short request of its own; the reply is then written to that grade.
-    var grade = !strict || !c.subskills.length ? Promise.resolve(null)
+    var grade = c.session === "recall" ? Promise.resolve("none") : !strict || !c.subskills.length ? Promise.resolve(null)
       : !L.gradeFirst(c, text) ? Promise.resolve(L.plainCase(text))
       : ask(L.buildGradeRequest(c, text, room), { signal: ctl.signal, json: true, temperature: 0, max: 150 }).then(
           function (r) { return L.parseGrade(r && r.text); },
           function (e) { if (ctl.signal.aborted) throw e; return null; });   // no grade: the reply carries its own verdict
     grade.then(function (g) {
       given = g;
-      return ask(L.buildInput(c, text, Date.now(), { verdict: strict, graded: g, room: room }), opts);
+      return ask(L.buildInput(c, text, requestTime, { verdict: strict, graded: g, room: room }), opts);
     }).then(function (res) {
       var parts = L.splitReply(res && res.text);
       if (!parts.say) throw { code: "empty_completion" };
@@ -2467,7 +2606,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     }).then(function (got) {
       if (ctl.signal.aborted) throw { code: "cancelled" };
       var res = got.res;
-      var out = L.commitTurn(c, text, got.say, got.update, Date.now());
+      var out = L.commitTurn(c, text, got.say, got.update, Date.now(), planned);
       if (!out.course.subskills.length) throw { code: "no_map" };
       S.courses.set(id, out.course);
       if (S.current === id) {
@@ -2748,9 +2887,23 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     var c = cur();
     if (c && c.log.length) rememberAnswer(c);
   });
-  $("#all-topics").addEventListener("click", goHome);
+  $("#all-topics").addEventListener("click", function () {
+    var view = STANDALONE && navState();
+    if (view && view.topic) history.go(view.map ? -2 : -1); else goHome();
+  });
+  window.addEventListener("popstate", function () {
+    if (!STANDALONE) return;
+    var view = navState();
+    if (!view || !S.courses.has(view.topic)) { goHome(true); return; }
+    if (S.current !== view.topic) openCourse(view.topic, true);
+    S.mapOpen = !!view.map; renderMap();
+    $("#map-toggle").focus({preventScroll:true});
+  });
   $("#map-toggle").addEventListener("click", function () {
-    S.mapOpen = !S.mapOpen; renderMap();
+    if (STANDALONE && S.mapOpen && navState() && navState().map) { history.back(); return; }
+    S.mapOpen = !S.mapOpen;
+    if (STANDALONE && S.mapOpen) setView({topic:S.current, map:true}, false);
+    renderMap();
     $("#map").scrollTop = 0;
     this.focus();
   });
