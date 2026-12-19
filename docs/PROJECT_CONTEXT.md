@@ -2,7 +2,7 @@
 
 This is a briefing for a reviewer, human or AI, who has not seen the project before. It covers what was built, why it is built this way, what has been tested, what is known to be weak, and where feedback is most wanted. The rules for changing the code are in [AGENTS.md](../AGENTS.md).
 
-Last updated 12 December 2026.
+Last updated 13 December 2026.
 
 ## 1. What it is
 
@@ -12,6 +12,10 @@ The whole app is one HTML page, `index.html`, plus an optional local launcher, `
 
 - **Inside Claude, as an artifact.** It uses the viewer's own Claude account for the model and for storage. The owner also has it installed as a Mac app through Claude's desktop feature. That artifact is private to the owner and is not part of this repository; `index.html` here is the same file.
 - **On its own, through the launcher.** `node serve.js` serves the page on `localhost:4747`. The learner connects a model: Ollama, LM Studio, any OpenAI-format service, or a Claude, ChatGPT or Gemini subscription through that vendor's command-line app.
+
+### Primary teaching target
+
+Design the teaching dialogue for current high-capability Claude and ChatGPT models. Judge whether the tutor listens to the learner's reasoning, gives accurate feedback, and asks a relevant next question. Check what the page records separately. Ollama and other local models remain supported compatibility targets. Report their grading and format results under the tested model name. The two wire protocols depend on the connection route: Claude artifacts and subscription bridges use a single tutoring reply, while an OpenAI-format API uses separate grading.
 
 ## 2. Where it came from
 
@@ -135,6 +139,15 @@ Review intervals begin at 1, 2, 5 or 10 days for levels 2 through 5. Older saves
 - Logic: reply parsing, the state block, marking rules, level changes, spaced review, the strict protocol, praise and LaTeX clean-up, the learner's text (cleaning, the size cap, passages, selection, budgets, the overview, marker defusing, saving in a wide script).
 - Launcher: page serving, path traversal, Host and origin checks, the proxy's allowlist.
 - Bridge: off by default, exact arguments per app, the prompt never becomes an option, API keys stripped, the empty working folder, streaming, error codes, the busy limit, stopping a reply, clean-up on exit.
+
+**Primary-model evaluation, 13 December 2026.** The opt-in `tools/frontier_probe.js` ran the same four synthetic concentration answers through the Claude Code and Codex subscription bridges on the combined assessment, diagnostic, passage and skill-evidence changes (PRs #1 through #6). The course began with a saved application question and one prior pass. This exercised the next tutor reply and the resulting skill record.
+
+| Requested model | Correct explanation with “Is that right?” | Confident misconception | Correct prediction without the requested reason | Hint request | State repairs |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code, `opus` alias | Pass, level 4 | Fail, level 3 | Partial, level 3 | No check, level 3 | 0 |
+| Codex, `gpt-6.2-astra` | Pass, level 4 | Fail, level 3 | Partial, level 3 | No check, level 3 | 0 |
+
+Both tutors confirmed the correct explanation directly and probed the missing reasoning. On the confident misconception, ChatGPT asked one short question about the water. Claude asked for the salt total, water total and salt per cup in one turn. Both produced the expected record. These are four independent replies per model on one topic. The probe uses a prepared course and does not measure long-term learning, full-course progression, artifact behavior or OpenAI API behavior. The Claude bridge was given the `opus` alias and did not report the resolved model version to the probe.
 
 **By hand, with real models, on one Mac:**
 

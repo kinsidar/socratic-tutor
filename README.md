@@ -6,7 +6,7 @@ You name a topic. The tutor runs a short diagnostic, breaks the topic into subsk
 
 You can also paste your own notes, an article or a chapter, and be taught and tested on what that text says.
 
-It runs on a model you already have: one on your own computer, an API key, or a Claude, ChatGPT or Gemini subscription.
+The primary teaching experience is designed for current high-capability Claude and ChatGPT models. You can use Claude inside its artifact runtime, or use a Claude or ChatGPT subscription through the local launcher. Local models, other compatible APIs and Gemini remain supported.
 
 The whole app is one HTML page (`index.html`) and a small launcher (`serve.js`). There are no dependencies and no build step.
 
@@ -50,9 +50,9 @@ Under the subject, choose **Teach from your own notes or text** and paste the te
 - Plain text only. From a PDF or a web page, copy the text and paste it.
 - A topic keeps up to 80,000 bytes of text, about 13,000 English words. A longer text is cut at the end of a sentence, and the page says so before you start.
 - The page cuts the text into passages of about 1,000 characters. Each turn it sends the model the passages that share the most words with the question in hand, the subskill in focus and any review that is due.
-- How much it sends depends on the model. Claude, a subscription app, OpenRouter and OpenAI get the whole text at the start and up to 16,000 characters a turn. A model on your own computer gets the opening of every passage at the start and up to 3,000 characters a turn, so that everything fits its context.
+- How much it sends depends on the model. Claude, a subscription app, OpenRouter and OpenAI get the whole text at the start and up to 16,000 characters a turn. A model on your own computer gets a compact outline with a numbered line per passage when the whole text does not fit at the start and up to 3,000 characters a turn, so that everything fits its context.
 - The text is treated as something to teach, never as instructions to the model.
-- A topic started without a text sends exactly the requests it sent before this feature existed.
+- The original own-text release preserved requests for topics without a text across 1,279 regression comparisons. General changes to teaching and assessment apply to both kinds of topic.
 
 If a lesson reports missing source text, import an older topic export containing that lesson's original text, or open **Skill map → Restore missing source text** and paste your original. Both paths keep the current conversation and progress.
 
@@ -89,11 +89,22 @@ With this option the launcher can ask the command-line app you are signed in to 
 
 The same page also runs as a Claude artifact. There it uses the viewer's own Claude account, offers four choices (Haiku, Sonnet, Opus, Fable), and saves topics to that account instead of the browser. Publish `index.html` as an artifact that declares the `sample`, `db`, `user` and `desktop` capabilities.
 
+The diagnostic counts turns with a recorded skill check. Untested skills are shown as “not checked yet.”
+
 ## How answers are checked
 
-The model judges the content of an answer. The page records at most one check per skill per answer. It caps demonstrated diagnostic placement at level 3. During teaching, two independent passes earn one level, or three for level 5. A wrong answer clears the pass count. Asking for a hint or repeating an explanation earns no independent pass.
+The model judges the content of an answer. The page records at most one check per skill per answer. It caps demonstrated diagnostic placement at level 3. During teaching, two independent passes earn one level, or three for level 5. A wrong answer clears the pass count. Asking for a hint or repeating an explanation earns no independent pass. Level 4 also requires reasoning through a fresh application without a hint, and level 5 requires explaining why a plausible alternative fails. Expand a skill’s evidence to see the question and answer that earned its current level when available.
 
 The Codex and Claude subscription paths and the Claude artifact use a single tutoring request, with one possible repair request for a missing record. Connected local and API models also receive a separate grading request for substantive answers. For existing topics, v2 changes the tutoring instructions for selecting the next question, giving hints and explaining feedback. The separate grading request retains its original wording.
+
+On every connection:
+
+- A wrong answer can never be recorded as a pass, and "I don't know" counts as wrong.
+- A question, a comment or a request for help is not counted as an answer. An answer that ends by asking whether it is right is still graded.
+- Opening praise is removed, and LaTeX is turned into plain text.
+- With a text of your own, the page saves the supporting passage numbers when the question is asked and reuses them when grading. If the tutor omits them, the page selects from the passages it showed using the question and skill, and the tutor is reminded not to read the answer out of the text.
+
+Completion on every connection requires a passing assessment check for each skill and a separate passing problem combining skills. A single-skill topic ends with a new application. Assessment progress is saved with the topic.
 
 **Review N due** opens the most overdue skill across lessons. A successful due review lengthens its interval by a factor of 2.5, rounded up, up to 60 days. A wrong answer during a due review lowers the skill one level. Any wrong answer at a resulting level of 2 or higher schedules another attempt the next day. Levels 0 and 1 stay in ordinary practice. Scheduled reviews begin after the diagnostic. A drop below the goal reopens a completed lesson. The map shows scheduled dates and the conversation shows recorded checks.
 
@@ -113,7 +124,7 @@ You can ask for a **Hint** while writing and keep your draft. Hints start with a
 npm test
 ```
 
-This runs the page logic, launcher, subscription bridge, and private hosting checks. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
+This runs offline checks for the page's logic, the launcher, the subscription routes, private hosting and the evaluation harness. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
 
 With Chrome or Chromium installed, set `CHROME_BIN` to its executable and run `npm run test:ui` for the offline browser checks. They cover setup recovery, per-topic drafts, connection choices, resuming a lesson, the phone skill map, cross-device conflicts, offline typing, save retries, and question visibility at 375 × 667 and 390 × 844 in light and dark themes. These are simulated phone screens. Physical phone keyboards, home-screen installation and screen readers still need testing.
 
@@ -125,6 +136,19 @@ With Chrome or Chromium installed, set `CHROME_BIN` to its executable and run `n
 `tools/same_requests.js` compares two versions of the page and asserts equivalence across its fixtures. Use `--report` to count deliberate differences by category.
 
 [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) explains how the project works and what is known to be weak. [AGENTS.md](AGENTS.md) has the rules for AI agents that review or change the code.
+
+### Evaluating the tutor
+
+Use a leading Claude model and a leading ChatGPT model as the primary check on teaching quality. Review the actual replies for reasoning, a single relevant follow-up, and feedback that fits the learner's answer. Check the saved skill record separately. A small Ollama model is useful for testing format recovery, grading leniency and context limits. Report results for the model and route exercised.
+
+The opt-in subscription probe uses four synthetic workshop examples. Start the launcher with subscriptions enabled, then run one command for each model. Replace the model arguments with names available to your account. Each run uses subscription allowance.
+
+```sh
+node tools/frontier_probe.js index.html http://localhost:4747 claude opus
+node tools/frontier_probe.js index.html http://localhost:4747 codex YOUR_CHATGPT_MODEL
+```
+
+The probe prints the requested model, each tutor reply, any repair, the expected and recorded mark and level, and a total. Read the replies even when the records match. The artifact and OpenAI-format API are separate routes. In the 13 December 2026 subscription run, Claude Code (requested `opus`) and Codex (requested `gpt-6.2-astra`) each produced all four expected records. The cases, qualitative observations and test boundaries are in [the project context](docs/PROJECT_CONTEXT.md#9-what-has-been-tested).
 
 ## Known limits
 
