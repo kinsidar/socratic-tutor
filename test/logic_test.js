@@ -60,7 +60,12 @@ assert.strictEqual(L.reviewDue(c.subskills[0], t0 + 1 * DAY), false);
 assert.strictEqual(L.reviewDue(c.subskills[0], t0 + 3 * DAY), true);
 assert.strictEqual(L.reviewDue(c.subskills[1], t0 + 9 * DAY), false);
 assert.strictEqual(L.reviewDue(c.subskills[1], t0 + 11 * DAY), true);
-assert.strictEqual(L.overall(c), 80);
+assert.strictEqual(L.skillsAtGoal(c), 1);
+assert.strictEqual(L.skillsAtGoal({ target: 4, subskills: [] }), 0);
+for (const target of [4, 5]) {
+  assert.strictEqual(L.skillsAtGoal({ target, subskills: [{ level: target }, { level: 5 }] }), 2);
+}
+assert.strictEqual(L.skillsAtGoal({ target: 5, subskills: [{ level: 4 }] }), 0);
 
 // 5. input for Claude starts and ends on a user turn, carries rules + state
 const input = L.buildInput(c, "my answer", t0 + 3 * DAY);

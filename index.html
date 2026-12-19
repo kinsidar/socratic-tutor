@@ -149,9 +149,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 .topic{appearance:none;width:100%;text-align:left;background:transparent;border:0;padding:12px 6px;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center}
 .topic:hover{background:var(--accent-soft)}
 .t-name{font:600 18px/1.25 var(--font-display);overflow-wrap:anywhere}
-.t-pct{font:500 14px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--muted)}
+#resume-topic{max-width:100%;overflow-wrap:anywhere}
+#resume-due{font-size:14px;color:var(--muted)}
 .t-meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--muted)}
 .t-bar{grid-column:1/-1}
+.t-bar .total{margin:0}
 .track{height:6px;border-radius:3px;background:var(--rule);overflow:hidden}
 .track > span{display:block;height:100%;background:var(--accent);border-radius:3px}
 .empty{color:var(--muted);margin:0 0 16px}
@@ -163,6 +165,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 .offer > span{flex:1 1 200px;min-width:0}
 /* Connecting a model outside Claude */
 .connect{background:var(--surface);border:1px solid var(--rule);border-left:3px solid var(--accent);border-radius:6px;padding:16px 16px 14px;margin-bottom:16px;display:flex;flex-direction:column;gap:12px}
+.connect #conn-details{display:flex;flex-direction:column;gap:12px}
 .connect h2{font-size:21px;font-weight:600}
 .connect .sub{margin:-6px 0 0;color:var(--muted);font-size:14px}
 .connect input[type="text"],.connect input[type="password"],.connect select{width:100%;font:inherit;color:inherit;font-size:15px;border:1px solid var(--rule);border-radius:6px;background:var(--paper);padding:7px 9px}
@@ -188,7 +191,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 .map h2{font-size:23px;line-height:1.15;font-weight:700;overflow-wrap:anywhere;margin-bottom:8px}
 .map-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--muted);margin-bottom:12px}
 .total{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;margin-bottom:14px}
-.total b{font:500 15px var(--font-mono);font-variant-numeric:tabular-nums}
+.total b{font:500 13px var(--font-mono);font-variant-numeric:tabular-nums}
 .total .track{height:8px;border-radius:4px}
 .rows{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:9px 8px 9px 9px;border-bottom:1px solid var(--rule);border-left:3px solid transparent}
@@ -264,15 +267,25 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 @media (max-width:820px){
   .home-in{grid-template-columns:minmax(0,1fr);gap:30px;padding-top:22px}
   #course{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-  .map{border-right:0;border-bottom:1px solid var(--rule);max-height:52vh;padding:10px 16px 12px}
+  #course:has(.map:not(.shut)){grid-template-rows:minmax(0,1fr)}
+  .map{border-right:0;border-bottom:1px solid var(--rule);padding:10px 16px 12px}
+  .map:not(.shut) + .talk{display:none}
+  .map.shut .map-meta,.map.shut .total{display:none}
+  .map.shut h2{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .map:not(.shut) .map-top{position:sticky;top:-10px;background:var(--surface);padding:8px 0;z-index:1}
   .map-toggle{display:inline}
   .map h2{font-size:19px;margin-bottom:6px}
   .map.shut .map-body{display:none}
-  .map.shut .total{margin-bottom:0}
+  .map.shut .map-top{margin-bottom:4px}
   .map-meta{margin-bottom:8px}
   .thread{padding:16px}
   .msg.you{max-width:94%}
   .hint{display:none}
+}
+@media (max-width:820px) and (max-height:450px){
+  .bar{min-height:36px;padding-block:4px}
+  .composer{padding-block:5px}
+  #answer{height:42px;max-height:22vh}
 }
 @media (prefers-reduced-motion:reduce){
   .thinking i{animation:none;opacity:.6}
@@ -291,34 +304,45 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     <div class="home-in">
       <div class="start">
         <h1>Learn it by being asked.</h1>
+        <p id="resume" hidden><button class="btn" id="resume-topic" type="button"></button> <span id="resume-due"></span></p>
         <p class="lede">Name a topic. The tutor finds out what you already know, then teaches with one question at a time. Levels are earned, never given.</p>
         <div id="home-notice"></div>
         <p class="conn-line" id="conn-line" hidden></p>
         <form id="connect" class="connect" autocomplete="off" hidden>
           <h2>Connect a model</h2>
-          <p class="sub">The tutor needs a language model to ask its questions. Use one running on this computer, or a service you hold a key for.</p>
           <div class="field">
-            <label for="conn-service">Service</label>
-            <select id="conn-service"></select>
-            <small id="conn-hint"></small>
+            <label for="conn-route">How would you like to connect?</label>
+            <select id="conn-route" required>
+              <option value="">Choose a connection</option>
+              <option value="local">Use a model on this computer</option>
+              <option value="subscription">Use my subscription</option>
+              <option value="service">Use an API key or another service</option>
+            </select>
           </div>
-          <div class="field" id="conn-base-field">
-            <label for="conn-base">Address</label>
-            <input id="conn-base" type="text" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="http://localhost:11434">
-          </div>
-          <div class="field" id="conn-key-field" hidden>
-            <label for="conn-key">API key <span class="opt" id="conn-key-opt"></span></label>
-            <input id="conn-key" type="password" spellcheck="false" autocomplete="off">
-            <small>Kept in this browser and sent only to the address above.</small>
-          </div>
-          <div class="field">
-            <label for="conn-model">Model <span class="opt" id="conn-model-opt"></span></label>
-            <div class="with-btn">
-              <input id="conn-model" type="text" spellcheck="false" autocapitalize="off" list="conn-models" placeholder="Model name">
-              <button class="btn small ghost" type="button" id="conn-find">Find models</button>
+          <div id="conn-details" hidden>
+            <div class="field">
+              <label for="conn-service">Service</label>
+              <select id="conn-service"></select>
+              <small id="conn-hint"></small>
             </div>
-            <datalist id="conn-models"></datalist>
-            <div class="try" id="conn-found"></div>
+            <div class="field" id="conn-base-field">
+              <label for="conn-base">Address</label>
+              <input id="conn-base" type="text" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="http://localhost:11434">
+            </div>
+            <div class="field" id="conn-key-field" hidden>
+              <label for="conn-key">API key <span class="opt" id="conn-key-opt"></span></label>
+              <input id="conn-key" type="password" spellcheck="false" autocomplete="off">
+              <small>Kept in this browser and sent only to the address above.</small>
+            </div>
+            <div class="field">
+              <label for="conn-model">Model <span class="opt" id="conn-model-opt"></span></label>
+              <div class="with-btn">
+                <input id="conn-model" type="text" spellcheck="false" autocapitalize="off" list="conn-models" placeholder="Model name">
+                <button class="btn small ghost" type="button" id="conn-find">Find models</button>
+              </div>
+              <datalist id="conn-models"></datalist>
+              <div class="try" id="conn-found"></div>
+            </div>
           </div>
           <p class="conn-status" id="conn-status" role="status"></p>
           <div class="conn-actions">
@@ -371,6 +395,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 
   <section id="course" hidden>
     <aside class="map" id="map" aria-label="Skill map">
+      <div class="map-top">
+        <button class="link" type="button" id="all-topics">← All topics</button>
+        <button class="link map-toggle" type="button" id="map-toggle" aria-controls="map-body" aria-expanded="false">Show skill map</button>
+      </div>
       <div id="map-head"></div>
       <div class="map-body" id="map-body"></div>
     </aside>
@@ -1103,10 +1131,8 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     return s.level === 0 && !(s.recent && s.recent.length) ? "not checked yet" : LEVELS[s.level];
   }
 
-  function overall(c) {
-    if (!c.subskills.length) return 0;
-    var sum = c.subskills.reduce(function (a, s) { return a + s.level; }, 0);
-    return Math.round(100 * sum / (5 * c.subskills.length));
+  function skillsAtGoal(c) {
+    return c.subskills.filter(function (s) { return s.level >= c.target; }).length;
   }
 
   function lastChecked(s, c, now) {
@@ -1411,7 +1437,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     skillLabel: skillLabel, MARK: MARK, MSG: MSG, PHASES: PHASES, LEVELS: LEVELS, HISTORY: HISTORY, RULES: RULES,
     clone: clone, splitReply: splitReply, parseTail: parseTail, newCourse: newCourse, openingMessage: openingMessage,
     normalize: normalize, applyUpdate: applyUpdate, commitTurn: commitTurn, reviewDue: reviewDue, dueList: dueList,
-    overall: overall, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
+    skillsAtGoal: skillsAtGoal, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
     stripThink: stripThink, plainMath: plainMath, needsRepair: needsRepair, buildStateRequest: buildStateRequest, mergeUpdates: mergeUpdates, applyVerdict: assessmentVerdict, plainCase: plainCase,
     buildGradeRequest: buildGradeRequest, parseGrade: parseGrade, gradeFirst: gradeFirst, dropPraise: dropPraise, flatten: flatten,
     materialView: materialView, MATERIAL_MAX: MATERIAL_MAX, ROOM: ROOM, newMaterial: newMaterial, passages: passages, relevant: relevant, words: words
@@ -1488,7 +1514,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     via: null,              // "claude" or "endpoint": which kind of model S.sample reaches
     launcher: false, subs: null, conn: null, connOpen: false, backupNote: "", detail: "",
     store: "local", col: null,
-    courses: new Map(), unsynced: new Set(),
+    courses: new Map(), unsynced: new Set(), answerDrafts: new Map(),
     loading: true, loadError: false,
     current: null, busy: false, ctl: null,
     pending: null, error: null, live: "", liveBody: null, flash: null,
@@ -1666,6 +1692,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   }
   function removeCourse(id) {
     S.courses.delete(id); S.unsynced.delete(id); localDrop(id);
+    S.answerDrafts.delete(id); writeDraft("answer." + id, "");
     if (S.store === "db" && S.col) S.col.doc(id).delete().catch(function () {});
   }
 
@@ -1881,7 +1908,9 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     var st = $("#conn-status");
     st.textContent = text; st.className = "conn-status" + (tone ? " " + tone : "");
   }
-  function connBusy(on) { $("#conn-find").disabled = on; $("#conn-save").disabled = on; }
+  function connBusy(on) {
+    ["#conn-find", "#conn-save", "#conn-service", "#conn-route", "#conn-cancel"].forEach(function (id) { $(id).disabled = on; });
+  }
   function connCopy(e) {
     var text = CONN_COPY[e && e.code] || (CLI_CODES[e && e.code] || (e && e.code) === "launcher_gone" ? COPY_EP[e.code] : "") || CONN_COPY.upstream_error;
     if (e && e.code === "unreachable" && !S.launcher) text += " If it is running, it may be refusing this page: start the tutor from its launcher instead.";
@@ -1908,11 +1937,26 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       (asFile ? " This page was opened as a file, which a model server on this computer normally refuses. Start the tutor with its launcher instead: node serve.js" : "");
   }
   function fillConnForm() {
-    var sel = $("#conn-service");
-    if (!sel.options.length) SERVICES.forEach(function (s) { sel.append(h("option", { value: s.id, text: s.label })); });
-    var c = S.conn || { service: "ollama", base: service("ollama").base, model: "", key: "" };
-    sel.value = c.service; $("#conn-base").value = c.base; $("#conn-model").value = c.model; $("#conn-key").value = c.key || "";
-    showFound([]); syncConnForm();
+    var c = S.conn;
+    $("#conn-route").value = c ? connectionRoute(service(c.service)) : "";
+    fillServices(c);
+  }
+  function connectionRoute(s) {
+    return s.kind === "cli" ? "subscription" : s.key ? "service" : "local";
+  }
+  function fillServices(c) {
+    var route = $("#conn-route").value, sel = $("#conn-service");
+    sel.replaceChildren();
+    SERVICES.filter(function (s) { return connectionRoute(s) === route; }).forEach(function (s) {
+      sel.append(h("option", { value: s.id, text: s.label }));
+    });
+    $("#conn-details").hidden = !route;
+    $("#conn-save").hidden = !route;
+    if (c) sel.value = c.service;
+    $("#conn-base").value = c ? c.base : service(sel.value).base;
+    $("#conn-model").value = c ? c.model : "";
+    $("#conn-key").value = c ? c.key : "";
+    showFound([]); setConnStatus("", ""); syncConnForm();
   }
   /* Why a subscription cannot be used right now, or "" when it can. */
   function subsProblem(s) {
@@ -1952,6 +1996,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     }, function (e) { if (!moved()) setConnStatus(connCopy(e), "bad"); return null; }).then(function (v) { connBusy(false); return v; });
   }
   function connect() {
+    if (!$("#conn-route").value || $("#conn-save").disabled) return;
     var conn = readConnForm(), bad = checkForm(conn);
     if (bad) return setConnStatus(bad, "bad");
     if (conn.kind === "cli") {            // nothing to check without spending a reply: the first question is the test
@@ -1986,7 +2031,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       renderAll();
     });
   }
-  function openConn() { S.connOpen = true; fillConnForm(); setConnStatus("", ""); renderAll(); $("#conn-service").focus(); }
+  function openConn() { S.connOpen = true; fillConnForm(); setConnStatus("", ""); renderAll(); $("#conn-route").focus(); }
   function renderConn() {
     if (!STANDALONE) return;
     var open = S.connOpen && S.sample !== undefined, line = $("#conn-line");
@@ -2100,8 +2145,9 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     return ul;
   }
   function totalBar(c) {
-    var pct = L.overall(c);
-    return h("div", { class: "total" }, track(pct), h("b", { text: pct + "%" }));
+    var n = c.subskills.length, met = L.skillsAtGoal(c);
+    if (!n) return null;
+    return h("div", { class: "total" }, track(100 * met / n), h("b", { text: met + " of " + n + " skills at goal" }));
   }
 
   /* Reviews due across every started topic: the count on the shelf and on the app's Dock tile. */
@@ -2126,6 +2172,14 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 
     var list = Array.from(S.courses.values()).filter(function (c) { return c.log.length; }).sort(function (a, b) { return b.updatedAt - a.updatedAt; });
     var box = $("#topics"), sub = $("#shelf-sub");
+    var latest = list[0];
+    $("#resume").hidden = !latest || S.loading;
+    if (latest) {
+      $("#resume-topic").textContent = "Continue " + latest.topic;
+      $("#resume-topic").onclick = function () { openCourse(latest.id); };
+      var reviews = L.dueList(latest, now).length;
+      $("#resume-due").textContent = reviews ? reviews + (reviews === 1 ? " review due" : " reviews due") : "";
+    }
     if (S.loading) { sub.textContent = "Loading your topics…"; box.replaceChildren(); return; }
     if (!list.length) {
       sub.textContent = "";
@@ -2140,15 +2194,14 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     sub.textContent = list.length + (list.length === 1 ? " topic" : " topics") + (dueTotal ? ", " + dueTotal + (dueTotal === 1 ? " review due" : " reviews due") : "");
     var ul = h("ul", { class: "topics" });
     list.forEach(function (c) {
-      var due = L.dueList(c, now).length, pct = L.overall(c);
+      var due = L.dueList(c, now).length;
       var meta = h("span", { class: "t-meta" }, h("span", { class: "pill" + (c.phase === "complete" ? " done" : ""), text: PHASE_LABEL[c.phase] }));
       if (due) meta.append(h("span", { class: "chip due", text: due + (due === 1 ? " review due" : " reviews due") }));
       meta.append(h("span", { text: c.subskills.length + " subskills" }));
       if (c.material) meta.append(h("span", { text: "your own text" }));
       meta.append(h("span", { text: ago(c.updatedAt, now) }));
       ul.append(h("li", null, h("button", { class: "topic", type: "button", onclick: function () { openCourse(c.id); } },
-        h("span", { class: "t-name", text: c.topic }), h("span", { class: "t-pct", text: pct + "%" }),
-        meta, h("span", { class: "t-bar" }, track(pct)))));
+        h("span", { class: "t-name", text: c.topic }), meta, h("span", { class: "t-bar" }, totalBar(c)))));
     });
     box.replaceChildren(ul);
   }
@@ -2161,11 +2214,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
       h("span", { class: "pill" + (c.phase === "complete" ? " done" : ""), text: PHASE_LABEL[c.phase] }),
       h("span", { text: "Aiming for level " + c.target }));
     if (c.material) meta.append(h("span", { title: c.material.name || null, text: "From your own text, " + wordCount(c.material) + (c.material.cut ? " (the first part of it)" : "") }));
-    head.replaceChildren(
-      h("div", { class: "map-top" },
-        h("button", { class: "link", type: "button", text: "← All topics", onclick: goHome }),
-        h("button", { class: "link map-toggle", type: "button", "aria-expanded": S.mapOpen ? "true" : "false", text: S.mapOpen ? "Hide skill map" : "Show skill map", onclick: function () { S.mapOpen = !S.mapOpen; renderMap(); } })),
-      h("h2", { text: c.topic }), meta, totalBar(c));
+    var toggle = $("#map-toggle");
+    toggle.setAttribute("aria-expanded", String(S.mapOpen));
+    toggle.textContent = S.mapOpen ? "Back to question" : "Show skill map";
+    head.replaceChildren(h("h2", { text: c.topic }), meta);
+    if (c.subskills.length) head.append(totalBar(c));
 
     var kids = [];
     if (!c.subskills.length) kids.push(h("p", { class: "waiting", text: "The tutor is breaking this topic into subskills. The map appears with its first question." }));
@@ -2221,6 +2274,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     if (c.log.length) row.append(h("button", { class: "btn small ghost", type: "button", text: "Edit my answer", onclick: function () {
       var box = $("#answer"); box.value = S.pending || ""; S.pending = null; S.error = null; renderCourse(); grow(); box.focus();
     } }));
+    if (!c.log.length) row.append(h("button", { class: "btn small ghost", type: "button", text: "Edit topic setup", onclick: menuNew }));
     return row;
   }
   function renderThread(stick) {
@@ -2292,12 +2346,15 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   /* ---------- Actions ---------- */
   function openCourse(id) {
     S.current = id; S.pending = null; S.error = null; S.flash = null; S.answered = null;
-    S.confirmDelete = false; S.copyText = null; S.copied = false; S.mapOpen = !narrow();
+    S.confirmDelete = false; S.copyText = null; S.copied = false; S.mapOpen = false;
+    $("#answer").value = S.answerDrafts.get(id) || readDraft("answer." + id) || "";
     renderAll();
+    if ($("#answer").value) grow(); else $("#answer").style.height = "";
   }
   function goHome() {
     if (S.ctl) S.ctl.abort();
     var c = cur();
+    if (c && c.log.length) rememberAnswer(c);
     if (c && !c.log.length) S.courses.delete(c.id);
     S.current = null; S.pending = null; S.error = null; S.flash = null;
     renderAll();
@@ -2352,18 +2409,23 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
         function (r2) { return { res: res, say: parts.say, update: L.applyVerdict(c, L.mergeUpdates(update, L.parseTail(r2 && r2.text)), parts.verdict, text) }; },
         function () { return { res: res, say: parts.say, update: L.applyVerdict(c, update, parts.verdict, text) }; });
     }).then(function (got) {
+      if (ctl.signal.aborted) throw { code: "cancelled" };
       var res = got.res;
       var out = L.commitTurn(c, text, got.say, got.update, Date.now(), view);
       if (!out.course.subskills.length) throw { code: "no_map" };
       S.courses.set(id, out.course);
       if (S.current === id) {
+        if (!c.log.length) {
+          $("#topic").value = ""; $("#background").value = ""; showMaterial(false);
+          writeDraft("setup", "");
+        }
         S.pending = null; S.flash = out.changes;
         var tier = res.modelTierApplied;
         if (!outside) S.answered = { model: typeof res.modelApplied === "string" ? res.modelApplied : "", asked: MODELS[asked], tier: tier === "quick" || tier === "complex" || tier === "default" ? tier : TIER_OF[asked] };
       }
       save(out.course);
     }).catch(function (e) {
-      var code = e && e.code ? e.code : "upstream_error";
+      var code = ctl.signal.aborted ? "cancelled" : (e && e.code ? e.code : "upstream_error");
       if (OFF_CODES[code]) S.sample = null;
       if (S.current === id) { S.error = code; S.detail = e && typeof e.message === "string" ? e.message.slice(0, 200) : ""; }
     }).then(function () {
@@ -2378,6 +2440,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     var box = $("#answer"), text = box.value.trim();
     if (!text || S.busy || !ready() || S.pending != null) return;
     box.value = ""; grow();
+    rememberAnswer(cur());
     send(text);
   }
   function grow() {
@@ -2573,7 +2636,55 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     }).catch(function () { materialNote("That file is not plain text. Open it, copy the text and paste it here."); });
   }
 
+  // The form stays intact during the first question. Session storage also recovers it on reload.
+  function readDraft(key) {
+    try { return sessionStorage.getItem("socratic-tutor.draft." + key); } catch (e) { return null; }
+  }
+  function writeDraft(key, value) {
+    try {
+      if (value) sessionStorage.setItem("socratic-tutor.draft." + key, value);
+      else sessionStorage.removeItem("socratic-tutor.draft." + key);
+    } catch (e) {} // Navigation in this page still works when storage is blocked.
+  }
+  function rememberSetup() {
+    var topic = $("#topic").value, background = $("#background").value, material = $("#material").value;
+    writeDraft("setup", topic || background || material ? JSON.stringify({
+      topic: topic, background: background, material: material, name: materialName, target: $("#target5").checked ? 5 : 4
+    }) : "");
+  }
+  function restoreSetup() {
+    var d;
+    try { d = JSON.parse(readDraft("setup")); } catch (e) { return; }
+    if (!d || typeof d.topic !== "string") return;
+    $("#topic").value = d.topic; $("#background").value = d.background || "";
+    $("#target5").checked = d.target === 5; $("#target4").checked = d.target !== 5;
+    if (d.material) {
+      $("#material").value = d.material; materialName = d.name || ""; materialStart = d.material.slice(0, 100);
+      showMaterial(true);
+    }
+  }
+  function rememberAnswer(c) {
+    var text = $("#answer").value || S.pending || "";
+    if (text) S.answerDrafts.set(c.id, text); else S.answerDrafts.delete(c.id);
+    writeDraft("answer." + c.id, text);
+  }
+
   /* ---------- Wiring ---------- */
+  restoreSetup();
+  window.addEventListener("pagehide", function () {
+    rememberSetup();
+    var c = cur();
+    if (c && c.log.length) rememberAnswer(c);
+  });
+  $("#all-topics").addEventListener("click", goHome);
+  $("#map-toggle").addEventListener("click", function () {
+    S.mapOpen = !S.mapOpen; renderMap();
+    $("#map").scrollTop = 0;
+    this.focus();
+  });
+  $("#map").addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && narrow() && S.mapOpen) $("#map-toggle").click();
+  });
   ["SQL window functions", "Bayes' theorem", "Git rebase", "Musical intervals"].forEach(function (t) {
     $("#try").append(h("button", { class: "pick", type: "button", text: t, onclick: function () { var i = $("#topic"); i.value = t; i.focus(); } }));
   });
@@ -2583,7 +2694,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
     if (!topic || !ready() || S.busy) return;
     var c = L.newCourse(topic, $("#background").value, $("#target5").checked ? 5 : 4, Date.now(), L.newMaterial(materialName, $("#material").value));
     S.courses.set(c.id, c);
-    $("#topic").value = ""; $("#background").value = ""; showMaterial(false);
+    rememberSetup();
     openCourse(c.id);
     send(L.openingMessage(c));
   });
@@ -2592,8 +2703,9 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
   $("#material-pick").addEventListener("click", function () { $("#material-file").click(); });
   $("#material-file").addEventListener("change", function () { var f = this.files && this.files[0]; this.value = ""; if (f) loadMaterial(f); });
   $("#material").addEventListener("input", function () { if (this.value.slice(0, 100) !== materialStart) materialName = ""; materialNote(); });
+  $("#conn-route").addEventListener("change", function () { fillServices(null); });
   $("#conn-service").addEventListener("change", function () {
-    $("#conn-base").value = service(this.value).base; $("#conn-model").value = "";
+    $("#conn-base").value = service(this.value).base; $("#conn-model").value = ""; $("#conn-key").value = "";
     showFound([]); setConnStatus("", ""); syncConnForm();
   });
   $("#conn-find").addEventListener("click", function () { findModels(); });
