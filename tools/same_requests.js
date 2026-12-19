@@ -31,11 +31,21 @@ function courses(L) {
   return out;
 }
 const answers = ["A perfect fifth is seven semitones.", "I don't know", "harder", "just tell me", "why does that matter?", "それは完全五度です"];
+// --report inventories deliberate changes without stopping at the first one.
+const report = process.argv.includes("--report"), counts = new Map();
 let n = 0;
+function compare(kind, name, before, after) {
+  n++;
+  const left = JSON.stringify(before), right = JSON.stringify(after);
+  if (!report) { assert.strictEqual(right, left, name + ": " + kind + " differs"); return; }
+  const count = counts.get(kind) || { same:0, changed:0 };
+  count[left === right ? "same" : "changed"]++;
+  counts.set(kind, count);
+}
 const ca = courses(A), cb = courses(B);
 for (let i = 0; i < ca.length; i++) {
   const [name, a] = ca[i], b = cb[i][1];
-  const same = (what, x, y) => { n++; assert.strictEqual(JSON.stringify(y), JSON.stringify(x), name + ": " + what + " differs"); };
+  const same = (what, x, y) => compare(what, name, x, y);
   same("course", a, b);
   same("opening", A.openingMessage(a), B.openingMessage(b));
   same("export", A.exportState(a), B.exportState(b));
@@ -56,5 +66,9 @@ for (let i = 0; i < ca.length; i++) {
 // a stored topic from before this change loads to the same thing, and a long log is trimmed the same way
 const big = { id: "cbig", topic: "Long", target: 4, phase: "teaching", turn: 400, subskills: [{ id: "s1", name: "One", level: 1 }], focus: "s1",
   log: Array.from({ length: 800 }, (_, i) => ({ r: i % 2 ? "a" : "u", t: "turn " + i + " " + "word ".repeat(120), at: t0 })) };
-n++; assert.strictEqual(JSON.stringify(B.serialize(B.normalize(big))), JSON.stringify(A.serialize(A.normalize(big))), "trimming a long plain-text log differs");
+compare("serialize long log", "big", A.serialize(A.normalize(big)), B.serialize(B.normalize(big)));
+if (report) {
+  for (const [kind, count] of counts) console.log(kind + ": " + count.same + " identical, " + count.changed + " changed");
+  console.log(n + " comparisons over " + ca.length + " topics");
+} else
 console.log("identical for topics without material:", n, "comparisons over", ca.length, "topics");

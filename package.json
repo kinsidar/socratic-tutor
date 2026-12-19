@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node serve.js",
     "test:ui": "node test/ui_test.js",
-    "test": "node test/logic_test.js index.html && node test/launcher_test.js && node test/bridge_test.js && node test/frontier_probe_test.js"
+    "test": "node test/logic_test.js index.html && node test/launcher_test.js && node test/bridge_test.js && node test/shared_test.js && node test/frontier_probe_test.js"
   },
   "engines": {
     "node": ">=18"

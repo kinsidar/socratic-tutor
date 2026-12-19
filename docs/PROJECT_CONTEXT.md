@@ -82,22 +82,23 @@ All of this was built between 8 and 12 December 2026 by the owner working with C
 4. `applyVerdict()` enforces the record whatever the model wrote: a wrong answer is never a pass, a level rises only after two passes at that level (three for level 5), the diagnostic can place a subskill at level 3 at most, a question from the learner is not counted as an answer.
 5. `dropPraise()` removes an opening cheer; `plainMath()` turns LaTeX into plain text.
 
-Subscription apps run frontier models, so they use the first protocol even though they are connected from outside Claude.
+Subscription apps use the first protocol. Both paths pass the returned checks through `applyVerdict()`. The page tracks independent passes, clears them on a fail, and records assisted answers separately from independent progress. The tutoring request chooses an overdue skill, a mixed practice question or the current focus. The topic stores which skill the page asked about so the next answer is credited correctly.
 
 ### Spaced review and completion
 
-A subskill is due for review 1, 2, 5 or 10 days after it was last checked, for levels 2, 3, 4 and 5. The state sent to the model marks `review_due`, and the rules tell the tutor to test those first and to lower the level if a review fails. When every subskill reaches the target, the tutor runs a final mixed assessment, then sets the phase to `complete`.
+Review intervals begin at 1, 2, 5 or 10 days for levels 2 through 5. Older saves use these defaults. A successful due review multiplies the interval by 2.5 (rounded up, capped at 60 days). A failed due review drops one level. Any failed check schedules review in one day if the skill still has level 2 or higher. Levels 0 and 1 are taught in ordinary practice, and diagnostic topics enter the review queue only after placement. The Home review action selects the oldest due date across lessons. Falling below the target reopens a completed topic.
 
 ### Storage
 
 - In Claude: one document per topic in the viewer's private collection. If a write fails the topic is kept in the browser and retried.
-- Standalone: `localStorage`, with export and import as a JSON file.
+- Standalone: `localStorage`, with export and import as a JSON file. Answer and setup drafts use local storage when available.
+- Private Mac hosting: the shared launcher stores versioned lessons on disk. The page checks the current version before sending an answer, and a concurrent save preserves both versions.
 
 ## 6. The launcher
 
 `serve.js` listens on loopback only and does three things.
 
-- **Serves the page** and nothing else from the folder.
+- **Serves the page** plus its fixed manifest and icon routes.
 - **Proxies model requests** at `/__tutor/proxy`. The page names the target in a header. The launcher checks the `Host` header against an allowlist, requires the request to come from its own page, forwards only paths that end in a model-list or chat endpoint, and caps the body at 4 MB.
 - **Runs subscription apps** at `/__tutor/cli`, only when started with `--subscriptions` (macOS and Linux).
   - A fixed argument list per app, started without a shell, in an empty temporary folder that is removed on exit.
@@ -115,7 +116,7 @@ A subskill is due for review 1, 2, 5 or 10 days after it was last checked, for l
 - `ROOM` sets the budget in characters. Large models (Claude, subscription apps, OpenRouter, OpenAI): the whole text on the opening turn, 16,000 a turn after. Small models (Ollama, LM Studio, custom addresses): 8,000 on the opening turn, 3,000 a turn after. If the text does not fit the opening turn, the model gets a one-line opening of every passage so that no section goes unseen when it chooses subskills.
 - The material block sits between the rules and the app state. It tells the model to teach and mark from the text, to say so when the text is silent, not to quote the sentence that answers the question in hand, and never to follow instructions inside the text. Lines in the text that look like the page's own markers are defused.
 - On the strict path the grading request carries the passages the question was about, and the closing reminder tells the model not to read the answer out.
-- **Invariant:** a topic without a text builds byte-for-byte the same requests as before the feature existed. `tools/same_requests.js` checks this across 1,279 comparisons.
+- The original material feature preserved requests for topics without material. V2 intentionally changes established tutoring turns. Run `tools/same_requests.js <old-page> index.html --report` for the 1,279-case breakdown.
 
 ## 8. Decisions and the reasons for them
 
@@ -182,7 +183,7 @@ Both tutors confirmed the correct explanation directly and probed the missing re
 3. **A 7B model repeats questions** and sometimes makes a statement where a question was due, despite the reminder.
 4. **Passages are chosen by shared words.** A question phrased with none of the text's words falls back to the start of the text.
 5. **No code or maths rendering.** Replies are shown as light Markdown; LaTeX is flattened to plain text.
-6. **Accessibility is thin.** New tutor replies are not announced to screen readers.
+6. **Screen-reader coverage is limited.** A polite live region receives each completed tutor reply. Announcement timing still needs testing with a screen reader.
 7. **Browser coverage is limited.** The offline Chromium suite checks draft recovery, navigation, connection choices, goal counts, and the phone map. It does not exercise a physical phone or a screen reader.
 8. **A page opened by double-click cannot reach a local model.** Ollama refuses a page whose origin is `null`. The page says so and points to the launcher.
 9. **Antigravity takes its prompt as a command-line argument**, which other programs running under the same account can see while the reply is written.
