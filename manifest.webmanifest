@@ -5,8 +5,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#eef2f8",
-  "theme_color": "#14213d",
+  "background_color": "#f4f4f5",
+  "theme_color": "#18181a",
   "icons": [
     {
       "src": "/icons/tutor-192.png",

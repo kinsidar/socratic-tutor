@@ -124,7 +124,7 @@ You can ask for a **Hint** while writing and keep your draft. Hints start with a
 npm test
 ```
 
-This runs offline checks for the page's logic, the launcher, the subscription routes, private hosting and the evaluation harness. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
+This runs offline checks for the page's logic, the launcher, the subscription routes, private hosting and the evaluation harness. It also checks that the two dark-theme blocks set the same colour tokens and that text and control colours meet WCAG contrast in both themes. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
 
 With Chrome or Chromium installed, set `CHROME_BIN` to its executable and run `npm run test:ui` for the offline browser checks. They cover setup recovery, per-topic drafts, connection choices, resuming a lesson, the phone skill map, cross-device conflicts, offline typing, save retries, and question visibility at 375 × 667 and 390 × 844 in light and dark themes. These are simulated phone screens. Physical phone keyboards, home-screen installation and screen readers still need testing.
 
