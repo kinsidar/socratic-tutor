@@ -2070,8 +2070,29 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     try { var v = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); return v && typeof v === "object" ? v : {}; }
     catch (e) { return {}; }
   }
+  var seenStored = Object.create(null);
+  function noteStored() {
+    try {
+      localStorage.getItem(LS_KEY);
+      var all = localRead();
+      Object.keys(all).forEach(function (id) { seenStored[id] = true; });
+    } catch (e) {}
+  }
+  function topicDeleted(id) {
+    if (SHARED || !id || !seenStored[id]) return false;
+    try {
+      localStorage.getItem(LS_KEY);
+      return !localRead()[id];
+    } catch (e) { return false; }
+  }
+  function dropDeleted(id) {
+    if (!topicDeleted(id)) return false;
+    S.courses.delete(id); S.unsynced.delete(id); S.answerDrafts.delete(id); clearAnswerDraft(id);
+    if (S.current === id) { S.current = null; S.pending = null; S.error = null; S.flash = null; }
+    return true;
+  }
   function localPut(data) {
-    try { var all = localRead(); all[data.id] = data; localStorage.setItem(LS_KEY, JSON.stringify(all)); return true; }
+    try { var all = localRead(); all[data.id] = data; localStorage.setItem(LS_KEY, JSON.stringify(all)); seenStored[data.id] = true; return true; }
     catch (e) { return false; }
   }
   function localDrop(id) {
@@ -2091,6 +2112,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   }
 
   function addLocals() {
+    noteStored();
     var locals = localRead();
     Object.keys(locals).forEach(function (id) {
       var c = L.normalize(locals[id]);
@@ -2235,6 +2257,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   var chains = new Map();
   function save(c) {
     if (SHARED) return saveShared(c);
+    if (dropDeleted(c.id)) { renderAll(); return; }
     S.save = "saving"; renderSave();
     var prev = chains.get(c.id) || Promise.resolve();
     var run = prev.then(function () { return persist(c); }, function () { return persist(c); });
@@ -2987,8 +3010,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     if (S.lessonNotice) kids.push(h("div", {class:"notice info", role:"status"}, h("span", {text:S.lessonNotice})));
     syncDraftOffer(c.id);
     if (S.draftConflict && S.draftConflict.id === c.id && S.draftConflict.other && S.draftConflict.other !== $("#answer").value) kids.push(h("div", {class:"notice info", role:"status"},
-      h("span", {text:"Another tab saved a different draft. Both are kept."}),
-      h("span", {class:"draft-other", tabindex:"-1", text:S.draftConflict.other}),
+      h("span", {text:"Another draft is kept."}),
       h("button", {class:"btn draft-use", type:"button", text:"Use the other draft", onclick:function () { useOtherDraft(c); },
         onkeydown:function (e) { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); useOtherDraft(c); }})));
     if (S.sample === null) kids.push(h("div", { class: "notice info" }, h("span", { text: STANDALONE
@@ -3420,6 +3442,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     var offer = "";
     if (kept && saved && saved !== box && kept !== saved) offer = saved;
     else if (kept && kept !== box) offer = kept;
+    if (offer && offer === box) offer = "";
     if (offer) S.draftConflict = { id: id, other: offer };
     else if (S.draftConflict && S.draftConflict.id === id) S.draftConflict = null;
   }
@@ -3439,6 +3462,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     $("#answer").focus();
   }
   function rememberAnswer(c, adoptVersion) {
+    if (!SHARED && dropDeleted(c.id)) { renderAll(); return; }
     var text = $("#answer").value || S.pending || "";
     var stored = readDraft("answer." + c.id) || "";
     var held = Object.prototype.hasOwnProperty.call(draftHeld, c.id) ? draftHeld[c.id] : stored;
@@ -3460,7 +3484,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     writeDraft("answer." + c.id, text);
     draftHeld[c.id] = text;
     if (SHARED && (adoptVersion || !text || !readDraft("base." + c.id))) writeDraft("base." + c.id, text ? versions.get(c.id) || "" : "");
-    if (!decision.write || decision.displaced || !text) renderComposer();
+    if (S.current === c.id) renderComposer();
   }
   function onAnswerDraftStorage(e) {
     if (!e || !e.key || e.key.indexOf("socratic-tutor.draft.answer.") !== 0) return;
@@ -3524,6 +3548,13 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   fitViewport();
   restoreSetup();
   window.addEventListener("storage", function (e) {
+    if (e && e.key === LS_KEY && !SHARED) {
+      noteStored();
+      var gone = false;
+      Array.from(S.courses.keys()).forEach(function (id) { if (dropDeleted(id)) gone = true; });
+      if (gone) renderAll();
+      return;
+    }
     if (!e || !e.key || e.key.indexOf("socratic-tutor.draft.conflict.answer.") !== 0) { onAnswerDraftStorage(e); return; }
     var id = e.key.slice("socratic-tutor.draft.conflict.answer.".length);
     var c = cur();

@@ -113,7 +113,7 @@ You can ask for a **Hint** while writing and keep your draft. Hints start with a
 ## Your data
 
 - In ordinary standalone mode, topics are kept in your browser. **Export topics** saves them to a file and **Import topics** loads them back.
-- Setup and per-topic answer drafts use local browser storage when available. Drafts stay on this device. If two tabs save different answers for the same topic, clearing or sending one leaves the other. Use the other draft to switch. Deleting the topic removes both. Finished shared turns save to the Mac.
+- Setup and per-topic answer drafts use local browser storage when available. Drafts stay on this device. If two tabs save different answers for the same topic, clearing or sending one leaves the other. Use the other draft to switch and read it. Deleting the topic removes both. Finished shared turns save to the Mac.
 - A text you paste is stored with its topic, in the same place, and is sent to the model you connected.
 - The page uses fonts already on the device. It does not load a font from another site.
 - The model you connected is named on the home screen. A lesson does not repeat that line.
