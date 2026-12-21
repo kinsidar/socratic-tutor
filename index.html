@@ -446,7 +446,8 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
 #talk-notice:empty{display:none}
 #talk-notice .notice{margin:0;align-items:center;gap:8px;padding:0 10px;min-height:34px}
 #talk-notice .notice > span{padding-block:5px}
-#talk-notice .draft-other{flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+#talk-notice .draft-other{display:block;flex:1 1 100%;min-height:0;max-height:2.8em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.draft-use{min-height:44px;padding-inline:14px}
 @media(max-width:820px){
   .returning .shelf{order:-1}
   .returning .start h1,.returning .lede,.returning .try{display:none}
@@ -2994,9 +2995,9 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     syncDraftOffer(c.id);
     if (S.draftConflict && S.draftConflict.id === c.id && S.draftConflict.other && S.draftConflict.other !== $("#answer").value) kids.push(h("div", {class:"notice info", role:"status"},
       h("span", {text:"Another tab saved a different draft. Both are kept."}),
-      h("span", {class:"draft-other", text:S.draftConflict.other}),
-      h("button", {class:"link", type:"button", text:"Keep this draft", onclick:function () { keepThisDraft(c); }}),
-      h("button", {class:"link", type:"button", text:"Use the other draft", onclick:function () { useOtherDraft(c); }})));
+      h("span", {class:"draft-other", tabindex:"-1", text:S.draftConflict.other}),
+      h("button", {class:"btn draft-use", type:"button", text:"Use the other draft", onclick:function () { useOtherDraft(c); },
+        onkeydown:function (e) { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); useOtherDraft(c); }})));
     if (S.sample === null) kids.push(h("div", { class: "notice info" }, h("span", { text: STANDALONE
       ? "Connect a model on the home screen to continue. Your map and conversation are still here to read."
       : "The tutor asks its questions through Claude. Open this page in Claude to continue. Your map and conversation are still here to read." })));
@@ -3004,6 +3005,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       h("span", { text: due.length + (due.length === 1 ? " review due" : " reviews due") }),
       h("button", { class: "link", type: "button", text: "Start review", onclick: function () { startReview(due[0]); } })));
     note.replaceChildren.apply(note, kids);
+    if (S.draftConflict && S.draftConflict.id === c.id) positionQuestion();
 
     TIERS.forEach(function (t) { var b = $("#tier-" + t.id); if (b) b.setAttribute("aria-pressed", S.tier === t.id ? "true" : "false"); });
     $("#model").textContent = modelLine();
@@ -3160,8 +3162,12 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
         S.pending = null;
         if (fromBox || readDraft("answer." + id) === text) {
           rememberAnswer(out.course);
-          writeDraft("conflict.answer." + id, "");
-          if (S.draftConflict && S.draftConflict.id === id) S.draftConflict = null;
+          var parked = readDraft("conflict.answer." + id) || "";
+          if (parked && parked !== text) S.draftConflict = { id: id, other: parked };
+          else {
+            writeDraft("conflict.answer." + id, "");
+            if (S.draftConflict && S.draftConflict.id === id) S.draftConflict = null;
+          }
         }
         S.flash = out.changes;
         var tier = res.modelTierApplied;
@@ -3421,16 +3427,6 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     if (offer) S.draftConflict = { id: id, other: offer };
     else if (S.draftConflict && S.draftConflict.id === id) S.draftConflict = null;
   }
-  function keepThisDraft(c) {
-    var mine = $("#answer").value || "";
-    var stored = readDraft("answer." + c.id) || "";
-    if (stored && stored !== mine) holdConflict(c.id, stored, mine);
-    writeDraft("answer." + c.id, mine);
-    draftHeld[c.id] = mine;
-    if (mine) S.answerDrafts.set(c.id, mine); else S.answerDrafts.delete(c.id);
-    showConflict(c.id);
-    renderComposer();
-  }
   function useOtherDraft(c) {
     if (!S.draftConflict || S.draftConflict.id !== c.id) return;
     var other = S.draftConflict.other, mine = $("#answer").value || "";
@@ -3478,20 +3474,33 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     var incoming = e.newValue || "";
     var mine = $("#answer").value || "";
     var held = Object.prototype.hasOwnProperty.call(draftHeld, id) ? draftHeld[id] : mine;
-    if (!incoming && mine && mine === held) {
-      $("#answer").value = "";
-      S.answerDrafts.delete(id);
-      draftHeld[id] = "";
+    if (!incoming && mine) {
       var kept = readDraft("conflict.answer." + id) || "";
-      if (kept && kept !== mine) S.draftConflict = { id: id, other: kept };
-      else {
-        writeDraft("conflict.answer." + id, "");
-        if (S.draftConflict && S.draftConflict.id === id) S.draftConflict = null;
+      if (kept && kept === mine) {
+        writeDraft("answer." + id, mine);
+        draftHeld[id] = mine;
+        S.answerDrafts.set(id, mine);
+        showConflict(id);
+        grow(); renderComposer();
+        return;
       }
-      grow(); renderComposer();
-      return;
+      if (mine === held) {
+        $("#answer").value = "";
+        S.answerDrafts.delete(id);
+        draftHeld[id] = "";
+        if (kept && kept !== mine) S.draftConflict = { id: id, other: kept };
+        else {
+          writeDraft("conflict.answer." + id, "");
+          if (S.draftConflict && S.draftConflict.id === id) S.draftConflict = null;
+        }
+        grow(); renderComposer();
+        return;
+      }
     }
-    if (mine && mine !== incoming) { holdConflict(id, mine, incoming); renderComposer(); return; }
+    if (mine && mine !== incoming) {
+      if ((readDraft("answer." + id) || "") !== incoming) return;
+      holdConflict(id, mine, incoming); renderComposer(); return;
+    }
     if (!mine) return;
     draftHeld[id] = incoming;
     showConflict(id);
