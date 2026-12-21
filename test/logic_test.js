@@ -672,4 +672,15 @@ assert.deepEqual(L.draftWrite("Alpha", "Alpha", "Beta"), { write: true, displace
 assert.deepEqual(L.draftWrite("Alpha", "Alpha", "Alpha"), { write: true, displaced: "" });
 assert.deepEqual(L.draftWrite("Alpha", "Alpha", ""), { write: true, displaced: "" });
 assert.deepEqual(L.draftWrite(null, null, "Alpha"), { write: true, displaced: "" });
+// An unmarked answer stays unmarked across a reload, and a real mark wins over that flag.
+const unmarked = L.clone(missed);
+delete unmarked.log.at(-2).feedback;
+unmarked.log.at(-2).unmarked = true;
+assert.equal(L.normalize(unmarked).log.at(-2).unmarked, true);
+assert.equal(L.normalize(unmarked).log.at(-2).feedback, undefined);
+assert.equal(L.normalize(unmarked).subskills[0].level, missed.subskills[0].level);
+const markedAgain = L.clone(missed);
+markedAgain.log.at(-2).unmarked = true;
+assert.equal(L.normalize(markedAgain).log.at(-2).unmarked, undefined);
+assert.match(L.normalize(markedAgain).log.at(-2).feedback, /Not yet/);
 console.log("all logic checks passed; prompt bytes:", bytes, "rules chars:", L.RULES.length);

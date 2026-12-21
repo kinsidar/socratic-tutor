@@ -37,6 +37,19 @@ async function exercise(page, mock) {
   await load('window.fetch = async () => new Response(JSON.stringify({models:[{name:"practice"}]}))');
   check(q("#conn-details").hidden && q("#conn-save").hidden, "First visit should start with the connection choice");
   check(q("#start").disabled && q("#start").textContent === "Connect a model to start", "Start stays disabled without a model");
+  check(frame.contentWindow.getComputedStyle(q("#start-hold")).position !== "fixed", "Start stays in the page");
+  q("#topic").scrollIntoView({block: "center"});
+  const subject = q("#topic").getBoundingClientRect();
+  const subjectHit = doc.elementFromPoint(subject.left + 16, subject.top + 16);
+  check(q("#topic").getClientRects().length && (subjectHit === q("#topic") || q("#topic").contains(subjectHit)), "Subject stays reachable");
+  const connect = q("#conn-save");
+  if (!connect.hidden) {
+    connect.scrollIntoView({block: "center"});
+    const box = connect.getBoundingClientRect();
+    const connectHit = doc.elementFromPoint(box.left + 16, box.top + 12);
+    check(connectHit === connect || connect.contains(connectHit), "Connect stays reachable");
+  }
+  q("#home").scrollTop = 0;
   q("#start-hold").click();
   check(doc.activeElement === q("#conn-route") && q("#course").hidden && !q(".topic"), "Disabled start opens the connection and does not create a topic");
   choose("#conn-route", "subscription");
@@ -73,6 +86,8 @@ async function exercise(page, mock) {
   await until(() => !q("#answer").disabled && q(".map .row"), "First question");
   check(!q("#thread-in").innerText.includes("Teach me:"), "Setup is not shown as a learner bubble");
   check(q(".preface") && q(".preface").textContent.includes("Beginner"), "What you already know stays on the lesson");
+  check(!q(".msg.tutor .preface"), "A tutor question is not painted as a preface");
+  check(parseFloat(frame.contentWindow.getComputedStyle(q(".msg.tutor .body")).fontSize) >= 16, "Question stays at reading size");
   const thread = q("#thread");
   const conversationHeight = thread.clientHeight;
   const scroll = thread.scrollTop;
@@ -101,6 +116,8 @@ async function exercise(page, mock) {
   check(q("#answer").value === "An unsent SQL answer", "Return to the saved draft after reloading");
   q("#send").click();
   await until(() => !q("#answer").disabled, "Answer submission");
+  const mark = q("small.feedback");
+  check(mark && parseFloat(frame.contentWindow.getComputedStyle(mark).fontSize) >= 14 && frame.contentWindow.getComputedStyle(mark).textAlign !== "right", "Feedback stays readable");
   q("#all-topics").click();
   openTopic("SQL");
   check(!q("#answer").value, "Submitted draft cleared");
