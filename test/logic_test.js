@@ -656,4 +656,12 @@ for (const level of [0,1]) {
   assert.deepEqual(L.reviewQueue([fail.course],t0+100*DAY),[]);
 }
 assert.deepEqual(L.reviewQueue([{...lesson,phase:"diagnostic"}],t0+100*DAY),[]);
+// A stale tab must not replace another draft. A real edit reports the text it would displace.
+assert.deepEqual(L.draftWrite("Beta", "Alpha", "Alpha"), { write: false, displaced: "" });
+assert.deepEqual(L.draftWrite("", "Alpha", "Alpha"), { write: false, displaced: "" });
+assert.deepEqual(L.draftWrite("Alpha", "", "Beta"), { write: true, displaced: "Alpha" });
+assert.deepEqual(L.draftWrite("Alpha", "Alpha", "Beta"), { write: true, displaced: "" });
+assert.deepEqual(L.draftWrite("Alpha", "Alpha", "Alpha"), { write: true, displaced: "" });
+assert.deepEqual(L.draftWrite("Alpha", "Alpha", ""), { write: true, displaced: "" });
+assert.deepEqual(L.draftWrite(null, null, "Alpha"), { write: true, displaced: "" });
 console.log("all logic checks passed; prompt bytes:", bytes, "rules chars:", L.RULES.length);

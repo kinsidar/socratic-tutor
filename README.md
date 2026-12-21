@@ -113,7 +113,7 @@ You can ask for a **Hint** while writing and keep your draft. Hints start with a
 ## Your data
 
 - In ordinary standalone mode, topics are kept in your browser. **Export topics** saves them to a file and **Import topics** loads them back.
-- Setup and per-topic answer drafts use local browser storage when available. Drafts stay on the device where you type them. Finished shared turns save to the Mac.
+- Setup and per-topic answer drafts use local browser storage when available. Drafts stay on this device. If two tabs save different answers for the same topic, both texts stay until you keep one, switch, send, or clear. Finished shared turns save to the Mac.
 - A text you paste is stored with its topic, in the same place, and is sent to the model you connected.
 - An API key is stored by the browser and sent only to the address you entered, through the launcher.
 - The launcher listens on this computer only, serves the page and its fixed install assets, and forwards only model-list and chat requests.
@@ -126,7 +126,7 @@ npm test
 
 This runs offline checks for the page's logic, the launcher, the subscription routes, private hosting and the evaluation harness. It also checks that the two dark-theme blocks set the same colour tokens and that text and control colours meet WCAG contrast in both themes. They use stand-in servers and stand-in apps, so they need no model and spend no allowance. The subscription test needs macOS or Linux.
 
-With Chrome or Chromium installed, set `CHROME_BIN` to its executable and run `npm run test:ui` for the offline browser checks. They cover setup recovery, per-topic drafts, connection choices, resuming a lesson, the phone skill map, cross-device conflicts, offline typing, save retries, and question visibility at 375 × 667 and 390 × 844 in light and dark themes. These are simulated phone screens. Physical phone keyboards, home-screen installation and screen readers still need testing.
+With Chrome or Chromium installed, set `CHROME_BIN` to its executable and run `npm run test:ui` for the offline browser checks. They cover setup recovery, per-topic drafts, two tabs editing one answer, connection choices, resuming a lesson, the phone skill map, cross-device conflicts, offline typing, save retries, and question visibility at 375 × 667 and 390 × 844 in light and dark themes. These are simulated phone screens. Physical phone keyboards, home-screen installation and screen readers still need testing.
 
 `tools/` holds a builder for an offline preview of the Claude version and two probes for a real Ollama model:
 

@@ -433,6 +433,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
 #talk-notice:empty{display:none}
 #talk-notice .notice{margin:0;align-items:center;gap:8px;padding:0 10px;min-height:34px}
 #talk-notice .notice > span{padding-block:5px}
+#talk-notice .draft-other{flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:820px){
   .returning .shelf{order:-1}
   .returning .start h1,.returning .lede,.returning .try{display:none}
@@ -1843,6 +1844,21 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     return d;
   }
 
+  /* Whether this tab may replace a saved answer draft.
+     stored is the saved text, held is what this tab last showed or wrote, next is what it would save.
+     A tab that has not edited must not overwrite a newer draft or put a cleared draft back.
+     A real edit may save, and displaced is the other text that would otherwise disappear. */
+  function draftWrite(stored, held, next) {
+    stored = typeof stored === "string" ? stored : "";
+    next = typeof next === "string" ? next : "";
+    if (held == null) held = stored;
+    held = typeof held === "string" ? held : "";
+    var stale = next === held && stored !== next;
+    var displaced = "";
+    if (!stale && stored && stored !== next && (stored !== held || !held)) displaced = stored;
+    return { write: !stale, displaced: displaced };
+  }
+
   /* A block the socratic-tutor skill accepts after "resume from:". */
   function exportState(c) {
     var lines = ["resume from:", "Topic: " + c.topic + " (target level " + c.target + "/5, phase: " + c.phase + ")", "Skill map, levels 0-5:"];
@@ -1860,7 +1876,8 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     skillsAtGoal: skillsAtGoal, stateFor: stateFor, buildInput: buildInput, serialize: serialize, exportState: exportState,
     stripThink: stripThink, plainMath: plainMath, needsRepair: needsRepair, buildStateRequest: buildStateRequest, mergeUpdates: mergeUpdates, applyVerdict: assessmentVerdict, plainCase: plainCase,
     buildGradeRequest: buildGradeRequest, parseGrade: parseGrade, gradeFirst: gradeFirst, dropPraise: dropPraise, flatten: flatten,
-    materialView: materialView, MATERIAL_MAX: MATERIAL_MAX, ROOM: ROOM, newMaterial: newMaterial, passages: passages, relevant: relevant, words: words
+    materialView: materialView, MATERIAL_MAX: MATERIAL_MAX, ROOM: ROOM, newMaterial: newMaterial, passages: passages, relevant: relevant, words: words,
+    draftWrite: draftWrite
   };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
@@ -1874,7 +1891,7 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   var STANDALONE = !(window.claude && typeof window.claude.use === "function");
   var SHARED = STANDALONE && !!document.querySelector('meta[name="tutor-storage"][content="shared"]');
   if (SHARED) LS_KEY = "socratic-tutor.pending-shared.v1";
-  var checkingSend = false;
+  var checkingSend = false, draftHeld = Object.create(null);
   var versions = new Map(), sharedEpoch = 0, refreshing = false, writing = 0, sharedLoaded = false;
 
   var PHASE_LABEL = { diagnostic: "Diagnostic", teaching: "Teaching", assessment: "Final assessment", complete: "Complete" };
@@ -1943,7 +1960,8 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     loading: true, loadError: false,
     current: null, busy: false, ctl: null,
     pending: null, error: null, live: "", liveBody: null, flash: null,
-    tier: "default", noDeep: false, answered: null, save: "", mapOpen: true, confirmDelete: false, copyText: null, copied: false
+    tier: "default", noDeep: false, answered: null, save: "", mapOpen: true, confirmDelete: false, copyText: null, copied: false,
+    draftConflict: null
   };
 
   function $(s) { return document.querySelector(s); }
@@ -2217,13 +2235,13 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       if (writing || S.unsynced.size) return;
       writing++; sharedEpoch++; S.save = "saving"; renderAll();
       sharedRequest({ id: id, previous: versions.get(id) || null, topic: null }).then(function () {
-        S.courses.delete(id); versions.delete(id); S.answerDrafts.delete(id); writeDraft("answer." + id, "");
+        S.courses.delete(id); versions.delete(id); S.answerDrafts.delete(id); clearAnswerDraft(id);
       }).catch(function () { S.backupNote = "Could not delete this topic. Check its latest version and try again."; })
         .then(function () { writing--; sharedEpoch++; S.save = "shared"; renderAll(); refreshShared(); });
       return;
     }
     S.courses.delete(id); S.unsynced.delete(id); localDrop(id);
-    S.answerDrafts.delete(id); writeDraft("answer." + id, "");
+    S.answerDrafts.delete(id); clearAnswerDraft(id);
     if (S.store === "db" && S.col) S.col.doc(id).delete().catch(function () {});
   }
 
@@ -2935,6 +2953,12 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     if (c.materialMissing) kids.push(h("div", {class:"notice", role:"status"},
       h("span", {text:"The source text is missing from this save. You can restore it in the skill map."})));
     if (S.lessonNotice) kids.push(h("div", {class:"notice info", role:"status"}, h("span", {text:S.lessonNotice})));
+    syncDraftOffer(c.id);
+    if (S.draftConflict && S.draftConflict.id === c.id && S.draftConflict.other && S.draftConflict.other !== $("#answer").value) kids.push(h("div", {class:"notice info", role:"status"},
+      h("span", {text:"Another tab saved a different draft. Both are kept."}),
+      h("span", {class:"draft-other", text:S.draftConflict.other}),
+      h("button", {class:"link", type:"button", text:"Keep this draft", onclick:function () { keepThisDraft(c); }}),
+      h("button", {class:"link", type:"button", text:"Use the other draft", onclick:function () { useOtherDraft(c); }})));
     if (S.sample === null) kids.push(h("div", { class: "notice info" }, h("span", { text: STANDALONE
       ? "Connect a model on the home screen to continue. Your map and conversation are still here to read."
       : "The tutor asks its questions through Claude. Open this page in Claude to continue. Your map and conversation are still here to read." })));
@@ -2986,7 +3010,12 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
     }
     S.lessonNotice = ""; S.current = id; S.pending = null; S.error = null; S.flash = null; S.answered = null;
     S.confirmDelete = false; S.copyText = null; S.copied = false; S.mapOpen = false;
-    $("#answer").value = S.answerDrafts.get(id) || readDraft("answer." + id) || "";
+    var savedDraft = readDraft("answer." + id) || "";
+    var remembered = S.answerDrafts.has(id) ? (S.answerDrafts.get(id) || "") : "";
+    if (remembered && remembered !== savedDraft) holdConflict(id, remembered, savedDraft);
+    $("#answer").value = savedDraft;
+    draftHeld[id] = savedDraft;
+    showConflict(id);
     renderAll();
     grow(); positionQuestion();
   }
@@ -3091,7 +3120,11 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
         }
         $("#announcement").replaceChildren(md(got.say));
         S.pending = null;
-        if (fromBox || readDraft("answer." + id) === text) rememberAnswer(out.course);
+        if (fromBox || readDraft("answer." + id) === text) {
+          rememberAnswer(out.course);
+          writeDraft("conflict.answer." + id, "");
+          if (S.draftConflict && S.draftConflict.id === id) S.draftConflict = null;
+        }
         S.flash = out.changes;
         var tier = res.modelTierApplied;
         if (!outside) S.answered = { model: typeof res.modelApplied === "string" ? res.modelApplied : "", asked: MODELS[asked], tier: tier === "quick" || tier === "complex" || tier === "default" ? tier : TIER_OF[asked] };
@@ -3326,11 +3359,104 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       showMaterial(true);
     }
   }
+  function clearAnswerDraft(id) {
+    writeDraft("answer." + id, "");
+    writeDraft("conflict.answer." + id, "");
+    delete draftHeld[id];
+    if (S.draftConflict && S.draftConflict.id === id) S.draftConflict = null;
+  }
+  function holdConflict(id, other, main) {
+    other = other || "";
+    main = main || "";
+    if (!other || other === main) return;
+    if ((readDraft("conflict.answer." + id) || "") !== other) writeDraft("conflict.answer." + id, other);
+    S.draftConflict = { id: id, other: other };
+  }
+  function showConflict(id) { syncDraftOffer(id); }
+  function syncDraftOffer(id) {
+    var box = $("#answer").value || "";
+    var saved = readDraft("answer." + id) || "";
+    var kept = readDraft("conflict.answer." + id) || "";
+    var offer = "";
+    if (kept && saved && saved !== box && kept !== saved) offer = saved;
+    else if (kept && kept !== box) offer = kept;
+    if (offer) S.draftConflict = { id: id, other: offer };
+    else if (S.draftConflict && S.draftConflict.id === id) S.draftConflict = null;
+  }
+  function keepThisDraft(c) {
+    var mine = $("#answer").value || "";
+    var stored = readDraft("answer." + c.id) || "";
+    if (stored && stored !== mine) holdConflict(c.id, stored, mine);
+    writeDraft("answer." + c.id, mine);
+    draftHeld[c.id] = mine;
+    if (mine) S.answerDrafts.set(c.id, mine); else S.answerDrafts.delete(c.id);
+    showConflict(c.id);
+    renderComposer();
+  }
+  function useOtherDraft(c) {
+    if (!S.draftConflict || S.draftConflict.id !== c.id) return;
+    var other = S.draftConflict.other, mine = $("#answer").value || "";
+    $("#answer").value = other;
+    if (mine && mine !== other) holdConflict(c.id, mine, other);
+    else {
+      writeDraft("conflict.answer." + c.id, "");
+      S.draftConflict = null;
+    }
+    writeDraft("answer." + c.id, other);
+    draftHeld[c.id] = other;
+    if (other) S.answerDrafts.set(c.id, other); else S.answerDrafts.delete(c.id);
+    grow(); renderComposer();
+    $("#answer").focus();
+  }
   function rememberAnswer(c, adoptVersion) {
     var text = $("#answer").value || S.pending || "";
+    var stored = readDraft("answer." + c.id) || "";
+    var held = Object.prototype.hasOwnProperty.call(draftHeld, c.id) ? draftHeld[c.id] : stored;
+    var decision = L.draftWrite(stored, held, text);
     if (text) S.answerDrafts.set(c.id, text); else S.answerDrafts.delete(c.id);
+    if (!decision.write) {
+      if (stored && text && text !== stored) holdConflict(c.id, text, stored);
+      return;
+    }
+    if (decision.displaced) holdConflict(c.id, decision.displaced, text);
+    else {
+      var kept = readDraft("conflict.answer." + c.id) || "";
+      if (kept && kept !== text) S.draftConflict = { id: c.id, other: kept };
+      else {
+        if (kept) writeDraft("conflict.answer." + c.id, "");
+        if (S.draftConflict && S.draftConflict.id === c.id) S.draftConflict = null;
+      }
+    }
     writeDraft("answer." + c.id, text);
+    draftHeld[c.id] = text;
     if (SHARED && (adoptVersion || !text || !readDraft("base." + c.id))) writeDraft("base." + c.id, text ? versions.get(c.id) || "" : "");
+    if (!decision.write || decision.displaced || !text) renderComposer();
+  }
+  function onAnswerDraftStorage(e) {
+    if (!e || !e.key || e.key.indexOf("socratic-tutor.draft.answer.") !== 0) return;
+    var id = e.key.slice("socratic-tutor.draft.answer.".length);
+    var c = cur();
+    if (!c || c.id !== id) return;
+    var incoming = e.newValue || "";
+    var mine = $("#answer").value || "";
+    var held = Object.prototype.hasOwnProperty.call(draftHeld, id) ? draftHeld[id] : mine;
+    if (!incoming && mine && mine === held) {
+      $("#answer").value = "";
+      S.answerDrafts.delete(id);
+      draftHeld[id] = "";
+      var kept = readDraft("conflict.answer." + id) || "";
+      if (kept && kept !== mine) S.draftConflict = { id: id, other: kept };
+      else {
+        writeDraft("conflict.answer." + id, "");
+        if (S.draftConflict && S.draftConflict.id === id) S.draftConflict = null;
+      }
+      grow(); renderComposer();
+      return;
+    }
+    if (mine && mine !== incoming) { holdConflict(id, mine, incoming); renderComposer(); return; }
+    if (!mine) return;
+    draftHeld[id] = incoming;
+    showConflict(id);
   }
 
   /* ---------- Wiring ---------- */
@@ -3354,6 +3480,14 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   $("#answer").addEventListener("blur", function () { document.body.classList.remove("typing"); });
   fitViewport();
   restoreSetup();
+  window.addEventListener("storage", function (e) {
+    if (!e || !e.key || e.key.indexOf("socratic-tutor.draft.conflict.answer.") !== 0) { onAnswerDraftStorage(e); return; }
+    var id = e.key.slice("socratic-tutor.draft.conflict.answer.".length);
+    var c = cur();
+    if (!c || c.id !== id) return;
+    showConflict(id);
+    renderComposer();
+  });
   window.addEventListener("pagehide", function () {
     rememberSetup();
     var c = cur();

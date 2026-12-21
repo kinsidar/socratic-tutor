@@ -124,6 +124,78 @@ async function exercise(page, mock) {
   frame.width = 1280;
   await until(() => q("#map-body").getClientRects().length && q(".talk").getClientRects().length, "Desktop retains both panes");
 
+  // Two standalone tabs share one answer draft. The second tab's save must keep the first tab's text.
+  const frameB = document.createElement("iframe");
+  frameB.width = 390; frameB.height = 844;
+  document.body.append(frameB);
+  const loadedB = new Promise(resolve => { frameB.onload = resolve; });
+  frameB.srcdoc = page.replace("<head>", () => "<head><script>" + mock + "<" + "/script>");
+  await loadedB;
+  const docB = frameB.contentDocument;
+  const qb = sel => docB.querySelector(sel);
+  await until(() => qb("#shelf-sub") && qb("#shelf-sub").textContent !== "Loading your topics\u2026" && qb("#start").textContent.indexOf("Connecting") < 0, "Second tab ready");
+  const openB = name => {
+    const button = Array.from(docB.querySelectorAll(".topic")).find(b => b.querySelector(".t-name").textContent === name);
+    check(button, "Second tab missing " + name);
+    button.click();
+  };
+  const draftKey = "socratic-tutor.draft.answer." + saved.id;
+  const conflictKey = "socratic-tutor.draft.conflict.answer." + saved.id;
+  const store = () => frame.contentWindow.localStorage;
+  openTopic("SQL");
+  openB("SQL");
+  await until(() => !q("#answer").disabled && !qb("#answer").disabled, "Both tabs open SQL");
+  q("#answer").value = "Alpha from tab A";
+  q("#answer").dispatchEvent(new Event("input", {bubbles:true}));
+  check(store().getItem(draftKey) === "Alpha from tab A", "First tab saves its draft");
+  qb("#answer").value = "Beta from tab B";
+  qb("#answer").dispatchEvent(new Event("input", {bubbles:true}));
+  check(store().getItem(draftKey) === "Beta from tab B" && store().getItem(conflictKey) === "Alpha from tab A", "Second tab keeps both drafts");
+  frame.contentWindow.dispatchEvent(new StorageEvent("storage", {key: draftKey, newValue: "Beta from tab B", oldValue: "Alpha from tab A", storageArea: store()}));
+  check(q("#answer").value === "Alpha from tab A" && q("#talk-notice").textContent.includes("different draft"), "First tab keeps its text and offers the other");
+  check(q("#answer").value === "Alpha from tab A", "First tab keeps the text it showed");
+  check(store().getItem(draftKey) === "Beta from tab B", "Second tab draft is the saved copy");
+  check(store().getItem(conflictKey) === "Alpha from tab A", "Displaced draft is kept");
+  q("#all-topics").click();
+  check(store().getItem(draftKey) === "Beta from tab B" && store().getItem(conflictKey) === "Alpha from tab A", "Leaving a stale tab does not overwrite");
+  openTopic("SQL");
+  check(q("#answer").value === "Beta from tab B" && q("#talk-notice").textContent.includes("Alpha from tab A"), "Return shows the saved draft and the other text");
+  await load(mock);
+  if (!q("#course") || q("#course").hidden) openTopic("SQL");
+  check(q("#answer").value === "Beta from tab B" && q("#talk-notice").textContent.includes("Alpha from tab A"), "Reload shows the saved draft and the other text");
+  const keep = Array.from(q("#talk-notice").querySelectorAll("button")).find(b => b.textContent === "Keep this draft");
+  const useOther = Array.from(q("#talk-notice").querySelectorAll("button")).find(b => b.textContent === "Use the other draft");
+  keep.focus();
+  check(doc.activeElement === keep, "Conflict actions are keyboard reachable");
+  useOther.click();
+  check(q("#answer").value === "Alpha from tab A" && store().getItem(draftKey) === "Alpha from tab A", "Use the other draft");
+  check(store().getItem(conflictKey) === "Beta from tab B", "Switching keeps the draft that was replaced");
+  store().removeItem(conflictKey);
+  q("#answer").value = "Same words";
+  q("#answer").dispatchEvent(new Event("input", {bubbles:true}));
+  qb("#answer").value = "Same words";
+  qb("#answer").dispatchEvent(new Event("input", {bubbles:true}));
+  check(store().getItem(draftKey) === "Same words" && !store().getItem(conflictKey), "Identical drafts are not a conflict");
+  qb("#answer").value = "";
+  qb("#answer").dispatchEvent(new Event("input", {bubbles:true}));
+  frame.contentWindow.dispatchEvent(new StorageEvent("storage", {key: draftKey, newValue: null, oldValue: "Same words", storageArea: store()}));
+  check(!q("#answer").value && !store().getItem(draftKey), "A cleared draft leaves the other tab");
+  q("#all-topics").click();
+  check(!store().getItem(draftKey), "Leaving after a clear does not restore the draft");
+  store().setItem(draftKey, "Old plain draft");
+  openTopic("SQL");
+  check(q("#answer").value === "Old plain draft" && !q("#talk-notice").textContent.includes("different draft"), "Old string drafts still restore");
+  const live = store();
+  const nativeSet = live.setItem.bind(live);
+  live.setItem = () => { throw Error("blocked"); };
+  q("#answer").value = "Still in the box";
+  q("#answer").dispatchEvent(new Event("input", {bubbles:true}));
+  check(q("#answer").value === "Still in the box", "Blocked storage keeps the visible draft");
+  live.setItem = nativeSet;
+  store().removeItem(draftKey);
+  store().removeItem(conflictKey);
+  frameB.remove();
+
   // Two fresh page instances share only an in-memory stand-in for the Mac.
   page = page.replace("<head>", '<head><meta name="tutor-storage" content="shared">');
   let rows = [], offline = false, failSave = false, forkSave = false, failHint = false, calls = 0;
@@ -270,7 +342,7 @@ function run() {
     const file = path.join(dir, "test.html");
     fs.writeFileSync(file, harness);
     const result = spawnSync(browser, ["--headless", "--disable-background-networking", "--disable-component-update",
-      "--no-first-run", "--user-data-dir=" + path.join(dir, "profile"), "--virtual-time-budget=15000",
+      "--no-first-run", "--user-data-dir=" + path.join(dir, "profile"), "--virtual-time-budget=30000",
       "--dump-dom", pathToFileURL(file).href], { encoding: "utf8", timeout: 45000, maxBuffer: 4e6 });
     if (result.error) throw result.error;
     assert.equal(result.status, 0, result.stderr);
