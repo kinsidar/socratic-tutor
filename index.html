@@ -1377,6 +1377,10 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
   /* Returns a new topic with the exchange recorded and the tutor's update applied. */
   function commitTurn(c, learnerText, say, update, now, planned, view) {
     var next = clone(c);
+    var dueBefore = Object.create(null);
+    if (c.phase !== "diagnostic") c.subskills.forEach(function (s) {
+      if (reviewDue(s, now)) dueBefore[s.id] = true;
+    });
     next.turn += 1;
     if (c.phase === "diagnostic" && plainCase(learnerText) === "none" && update) {
       update = clone(update);
@@ -1424,12 +1428,17 @@ body{height:100dvh;height:min(100dvh,var(--app-height,100dvh))}
       var label = k.result === "fail" ? "Not yet" : k.result === "partial" ? "Partly correct" :
         k.unprompted === false ? "Correct with help" : "Correct";
       var change = changes[s.id], detail = "";
+      var step = k.result === "fail" ? "Try the missing part in your own words." :
+        k.result === "partial" ? "Say what is still missing, then answer again." :
+        k.unprompted === false ? "Help does not count as an independent pass." :
+        dueBefore[s.id] ? "You recalled this on a later day." : "";
       if (change) detail = " (level " + change.from + " to " + change.to + ")";
       else if (k.result === "pass" && k.unprompted !== false && s.level < next.target) {
         var need = passesNeeded(s);
         detail = " (" + Math.min(s.passes, need) + "/" + need + " passes" + (s.passes < need || s.level < 3 ? "" :
           s.level === 3 ? " \u00b7 level 4 needs your reasoning on a new application" : " \u00b7 level 5 needs you to explain why an alternative fails") + ")";
       }
+      if (step) detail += (detail ? " " : " \u00b7 ") + step;
       return label + " \u00b7 " + s.name + detail;
     }).filter(Boolean);
     if (feedback.length) answer.feedback = clip(feedback.join(" / "), 700);

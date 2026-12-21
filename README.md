@@ -108,7 +108,7 @@ Completion on every connection requires a passing assessment check for each skil
 
 **Review N due** opens the most overdue skill across lessons. A successful due review lengthens its interval by a factor of 2.5, rounded up, up to 60 days. A wrong answer during a due review lowers the skill one level. Any wrong answer at a resulting level of 2 or higher schedules another attempt the next day. Levels 0 and 1 stay in ordinary practice. Scheduled reviews begin after the diagnostic. A drop below the goal reopens a completed lesson. The map shows scheduled dates and the conversation shows recorded checks.
 
-You can ask for a **Hint** while writing and keep your draft. Hints start with a cue. Repeated requests lead to a first step or a worked example. **More → Wrap up** asks what you remember. **Warm up** offers recall on return after 12 hours when there is no review due.
+You can ask for a **Hint** while writing and keep your draft. Hints start with a cue. Repeated requests lead to a first step or a worked example. A mark recorded by the page names the next step: try the missing part, say what is still missing, or note that help does not count as an independent pass. A successful review on a later day says so. **More → Wrap up** asks what you remember. **Warm up** offers recall on return after 12 hours when there is no review due.
 
 ## Your data
 
