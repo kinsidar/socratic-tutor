@@ -108,6 +108,9 @@ for (const t of ["light", "dark"]) {
   }
 }
 
+// The page must not call a font service. The stacks already name a device font after Inter and Geist Mono.
+if (/fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(html)) fail("the page loads a font from Google");
+
 // (d) Smooth scrolling would animate the jump that puts each new question at the top of the thread.
 if (/(^|[^\w-])scroll-behavior\s*:\s*smooth/i.test(html)) fail("scroll-behavior: smooth is set; the thread must jump, not glide");
 
