@@ -36,6 +36,9 @@ async function exercise(page, mock) {
   // A local model list served from memory. The test document also blocks network connections.
   await load('window.fetch = async () => new Response(JSON.stringify({models:[{name:"practice"}]}))');
   check(q("#conn-details").hidden && q("#conn-save").hidden, "First visit should start with the connection choice");
+  check(q("#start").disabled && q("#start").textContent === "Connect a model to start", "Start stays disabled without a model");
+  q("#start-hold").click();
+  check(doc.activeElement === q("#conn-route") && q("#course").hidden && !q(".topic"), "Disabled start opens the connection and does not create a topic");
   choose("#conn-route", "subscription");
   check(q("#conn-service").options.length === 3 && q("#conn-base-field").hidden, "Subscription choices");
   choose("#conn-route", "service");
@@ -68,6 +71,8 @@ async function exercise(page, mock) {
   check(q("#target5").checked && q("#background").value === "Beginner" && !q("#material-box").hidden, "Recover setup after reloading");
   q("#start").click();
   await until(() => !q("#answer").disabled && q(".map .row"), "First question");
+  check(!q("#thread-in").innerText.includes("Teach me:"), "Setup is not shown as a learner bubble");
+  check(q(".preface") && q(".preface").textContent.includes("Beginner"), "What you already know stays on the lesson");
   const thread = q("#thread");
   const conversationHeight = thread.clientHeight;
   const scroll = thread.scrollTop;

@@ -116,6 +116,7 @@ You can ask for a **Hint** while writing and keep your draft. Hints start with a
 - Setup and per-topic answer drafts use local browser storage when available. Drafts stay on this device. If two tabs save different answers for the same topic, both texts stay until you keep one, switch, send, or clear. Finished shared turns save to the Mac.
 - A text you paste is stored with its topic, in the same place, and is sent to the model you connected.
 - The page uses fonts already on the device. It does not load a font from another site.
+- The model you connected is named on the home screen. A lesson does not repeat that line.
 - An API key is stored by the browser and sent only to the address you entered, through the launcher.
 - The launcher listens on this computer only, serves the page and its fixed install assets, and forwards only model-list and chat requests.
 
